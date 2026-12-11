@@ -11,7 +11,7 @@
     "logs": "clasp tail-logs --watch",
     "open": "clasp open-script",
     "deploy": "node scripts/deploy.mjs",
-    "check": "node --check src/Codigo.js",
+    "check": "for f in src/*.js; do node --check \"$f\" || exit 1; done; node scripts/check-html.mjs",
     "test": "TZ=America/Argentina/Buenos_Aires node --test tests/*.test.mjs"
   },
   "devDependencies": {

@@ -1,0 +1,322 @@
+<script>
+  /* ==========================================================================
+     VISTA AGENDA — reservas del día, filtros y acciones.
+     Separado de Admin.html según DESIGN.md. Alcance global a propósito:
+     Apps Script concatena los includes en la misma página.
+     ========================================================================== */
+    // ------------------------------------------------------------------
+    // AGENDA
+    // ------------------------------------------------------------------
+
+    function contarEstado_(estadoBuscado) {
+      return estado.reservas.filter(function (r) { return r.estado === estadoBuscado; }).length;
+    }
+
+    function contarHoy_() {
+      return estado.reservas.filter(function (r) {
+        return esHoy_(r) && r.estado !== 'cancelada';
+      }).length;
+    }
+
+    function renderStats_() {
+      var pendientes = contarEstado_('pendiente');
+      var confirmadas = contarEstado_('confirmada');
+      var hoy = contarHoy_();
+
+      setTexto_('statPendientesValor', pendientes);
+      setTexto_('statConfirmadasValor', confirmadas);
+      setTexto_('statHoyValor', hoy);
+
+      var badge = document.getElementById('badgePendientes');
+      if (badge) {
+        badge.textContent = pendientes;
+        badge.classList.toggle('oculto', pendientes === 0);
+      }
+
+      document.querySelectorAll('.stat[data-filtro]').forEach(function (btn) {
+        var activo = btn.dataset.filtro === estado.filtro;
+        btn.classList.toggle('stat--activo', activo);
+        btn.setAttribute('aria-pressed', activo ? 'true' : 'false');
+      });
+
+      renderRecordatorioProxima_();
+    }
+
+    function aplicarFiltro_(filtro) {
+      estado.filtro = filtro;
+      estado.pagina = 1;
+
+      document.querySelectorAll('.filtro').forEach(function (btn) {
+        var activo = btn.dataset.estado === filtro;
+        btn.classList.toggle('activo', activo);
+        btn.setAttribute('aria-pressed', activo ? 'true' : 'false');
+      });
+
+      renderStats_();
+      renderLista_();
+    }
+
+    function renderLista_(anteriores) {
+      var listaCompleta;
+
+      if (estado.filtro === 'todas') {
+        listaCompleta = estado.reservas;
+      } else if (estado.filtro === 'hoy') {
+        listaCompleta = estado.reservas.filter(esHoy_);
+      } else {
+        listaCompleta = estado.reservas.filter(function (r) { return r.estado === estado.filtro; });
+      }
+
+      var totalPaginas = Math.max(1, Math.ceil(listaCompleta.length / REGISTROS_POR_PAGINA));
+      if (estado.pagina > totalPaginas) estado.pagina = totalPaginas;
+      if (estado.pagina < 1) estado.pagina = 1;
+
+      var inicio = (estado.pagina - 1) * REGISTROS_POR_PAGINA;
+      var lista = listaCompleta.slice(inicio, inicio + REGISTROS_POR_PAGINA);
+
+      var cont = document.getElementById('listaReservas');
+      cont.innerHTML = '';
+
+      if (listaCompleta.length === 0) {
+        var tituloVacio = 'Todavía no hay reservas';
+        var textoVacio = 'Las reservas del sitio público aparecen acá automáticamente.';
+        if (estado.filtro === 'hoy') {
+          tituloVacio = 'Sin citas para hoy';
+          textoVacio = 'Cuando llegue una reserva para hoy, la vas a ver acá.';
+        } else if (estado.filtro !== 'todas') {
+          tituloVacio = 'No hay reservas en esta categoría';
+          textoVacio = 'Probá con otro filtro para ver el resto de la agenda.';
+        }
+        cont.innerHTML = emptyState_(tituloVacio, textoVacio, ICONO_CALENDARIO);
+        renderPaginacion_(0, 1);
+        return;
+      }
+
+      lista.forEach(function (r) {
+        var tarjeta = crearTarjetaReserva_(r);
+        if (anteriores) {
+          var previa = anteriores[r.row];
+          if (!previa || previa.estado !== r.estado) tarjeta.classList.add('reserva--nueva');
+        }
+        cont.appendChild(tarjeta);
+      });
+
+      renderPaginacion_(listaCompleta.length, totalPaginas);
+    }
+
+    function renderPaginacion_(totalRegistros, totalPaginas) {
+      var cont = document.getElementById('paginacion');
+      if (!cont) return;
+
+      if (totalRegistros <= REGISTROS_POR_PAGINA) {
+        cont.innerHTML = '';
+        return;
+      }
+
+      cont.innerHTML =
+        '<button type="button" class="pag-btn" data-pag="' + (estado.pagina - 1) + '"' + (estado.pagina <= 1 ? ' disabled' : '') + '>‹ Anterior</button>' +
+        '<span class="pag-info">Página ' + estado.pagina + ' de ' + totalPaginas + '</span>' +
+        '<button type="button" class="pag-btn" data-pag="' + (estado.pagina + 1) + '"' + (estado.pagina >= totalPaginas ? ' disabled' : '') + '>Siguiente ›</button>';
+
+      cont.querySelectorAll('.pag-btn:not([disabled])').forEach(function (btn) {
+        btn.onclick = function () {
+          estado.pagina = Number(btn.dataset.pag);
+          renderLista_();
+          document.getElementById('listaReservas').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        };
+      });
+    }
+
+    function crearTarjetaReserva_(r) {
+      var div = document.createElement('div');
+      div.className = 'reserva' + (estado.nuevasSinVer[r.row] ? ' reserva--revisar' : '');
+      div.dataset.estado = r.estado;
+      div.dataset.row = r.row;
+
+      div.innerHTML =
+        '<div class="reserva__cabecera">' +
+          '<div>' +
+            '<div class="reserva__cliente">' + escapeHtml_(r.cliente) + '</div>' +
+            '<div class="reserva__meta">' + escapeHtml_(r.telefono) + (r.email ? ' · ' + escapeHtml_(r.email) : '') + '</div>' +
+          '</div>' +
+          '<span class="badge badge-' + r.estado + '">' + r.estado + '</span>' +
+        '</div>' +
+        '<div class="reserva__detalle"><strong>' + escapeHtml_(r.servicio) + '</strong> con ' + escapeHtml_(r.especialista) + (r.esBeneficio ? ' <span class="reserva__pago">Beneficio</span>' : '') + '</div>' +
+        '<div class="reserva__detalle">' + r.fechaBonita + ', ' + r.horaInicio + ' – ' + r.horaFin + chipPagoReserva_(r.metodoPago) + '</div>' +
+        '<div class="reserva__detalle texto-tenue reserva__notas"' + (r.notas ? '' : ' style="display:none"') + '></div>' +
+        '<div class="reserva__zona-acciones"></div>';
+
+      var elNotas = div.querySelector('.reserva__notas');
+      if (r.notas) elNotas.textContent = '"' + r.notas + '"';
+
+      renderAccionesNormales_(div, r);
+      return div;
+    }
+
+    /** Indicador de la forma de pago elegida por el cliente al reservar. */
+    function chipPagoReserva_(metodoPago) {
+      var metodo = String(metodoPago || '').trim().toLowerCase();
+      if (metodo !== 'efectivo' && metodo !== 'qr') return '';
+      return '<span class="reserva__pago">' + (metodo === 'qr' ? 'QR' : 'Efectivo') + '</span>';
+    }
+
+    function renderAccionesNormales_(tarjetaEl, r) {
+      var zona = tarjetaEl.querySelector('.reserva__zona-acciones');
+      var html = '';
+
+      if (r.estado === 'pendiente') {
+        html =
+          '<div class="reserva__acciones">' +
+            '<button type="button" class="btn btn-primario" data-accion="confirmar">Confirmar cita</button>' +
+            '<button type="button" class="btn btn-peligro" data-accion="cancelar">Cancelar</button>' +
+          '</div>';
+      } else if (r.estado === 'confirmada') {
+        html =
+          '<div class="reserva__acciones">' +
+            '<button type="button" class="btn btn-secundario" data-accion="completar">Marcar completada</button>' +
+            '<button type="button" class="btn btn-peligro" data-accion="cancelar">Cancelar</button>' +
+          '</div>' +
+          zonaWhatsapp_(r, 'confirmacion');
+      } else if (r.estado === 'cancelada') {
+        html = zonaWhatsapp_(r, 'cancelacion');
+      }
+
+      zona.innerHTML = html;
+
+      var btnConfirmar = zona.querySelector('[data-accion="confirmar"]');
+      if (btnConfirmar) btnConfirmar.onclick = function () { marcarFilaVista_(r.row); ejecutarAccionSimple_('confirmar', r, tarjetaEl, btnConfirmar); };
+
+      var btnCompletar = zona.querySelector('[data-accion="completar"]');
+      if (btnCompletar) btnCompletar.onclick = function () { marcarFilaVista_(r.row); ejecutarAccionSimple_('completar', r, tarjetaEl, btnCompletar); };
+
+      var btnCancelar = zona.querySelector('[data-accion="cancelar"]');
+      if (btnCancelar) btnCancelar.onclick = function () { marcarFilaVista_(r.row); mostrarFormularioCancelacion_(r, tarjetaEl); };
+
+      var btnWa = zona.querySelector('[data-wa]');
+      if (btnWa) btnWa.onclick = function () { prepararLinkWhatsapp_(r, tarjetaEl, btnWa); };
+    }
+
+    function zonaWhatsapp_(r, tipo) {
+      if (r.waUrl) {
+        var etiqueta = tipo === 'cancelacion' ? 'Enviar aviso por WhatsApp' : 'Enviar confirmación por WhatsApp';
+        return '<a class="btn btn-whatsapp btn-bloque mt-8" href="' + r.waUrl + '" target="_blank" rel="noopener">' + etiqueta + '</a>';
+      }
+      return '<button type="button" class="btn btn-whatsapp btn-bloque mt-8" data-wa="' + tipo + '">Preparar enlace de WhatsApp</button>';
+    }
+
+    function ejecutarAccionSimple_(accion, reserva, tarjetaEl, btnEl) {
+      var textoOriginal = btnEl.textContent;
+      btnEl.disabled = true;
+      btnEl.innerHTML = '<span class="cargando"></span>';
+
+      function onOk(res) {
+        if (!res.ok) {
+          btnEl.disabled = false;
+          btnEl.textContent = textoOriginal;
+          alert(res.error || 'No se pudo actualizar la reserva.');
+          return;
+        }
+        reserva.estado = res.estado;
+        if (res.waUrl) reserva.waUrl = res.waUrl;
+        actualizarReservaEnLista_(reserva);
+        renderStats_();
+        var nueva = crearTarjetaReserva_(reserva);
+        tarjetaEl.replaceWith(nueva);
+      }
+
+      function onError(err) {
+        btnEl.disabled = false;
+        btnEl.textContent = textoOriginal;
+        alert('Error: ' + err.message);
+      }
+
+      if (accion === 'confirmar') {
+        google.script.run.withSuccessHandler(onOk).withFailureHandler(onError).confirmarReservaAdmin(estado.token, reserva.row);
+      } else {
+        google.script.run.withSuccessHandler(onOk).withFailureHandler(onError).completarReservaAdmin(estado.token, reserva.row);
+      }
+    }
+
+    function mostrarFormularioCancelacion_(reserva, tarjetaEl) {
+      var zona = tarjetaEl.querySelector('.reserva__zona-acciones');
+      var idCampo = 'motivoCancel_' + reserva.row;
+      zona.innerHTML =
+        '<div class="campo mt-8">' +
+          '<label for="' + idCampo + '">Motivo de la cancelación (opcional)</label>' +
+          '<textarea id="' + idCampo + '" placeholder="Ej: el cliente avisó que no puede venir"></textarea>' +
+        '</div>' +
+        '<div class="reserva__acciones">' +
+          '<button type="button" class="btn btn-secundario" data-accion="volver">Volver</button>' +
+          '<button type="button" class="btn btn-peligro" data-accion="confirmar-cancelacion">Confirmar cancelación</button>' +
+        '</div>';
+
+      zona.querySelector('[data-accion="volver"]').onclick = function () {
+        renderAccionesNormales_(tarjetaEl, reserva);
+      };
+      zona.querySelector('[data-accion="confirmar-cancelacion"]').onclick = function (ev) {
+        var motivo = document.getElementById(idCampo).value.trim();
+        ejecutarCancelacion_(reserva, tarjetaEl, ev.currentTarget, motivo);
+      };
+    }
+
+    function ejecutarCancelacion_(reserva, tarjetaEl, btnEl, motivo) {
+      var textoOriginal = btnEl.textContent;
+      btnEl.disabled = true;
+      btnEl.innerHTML = '<span class="cargando"></span>';
+
+      google.script.run
+        .withSuccessHandler(function (res) {
+          if (!res.ok) {
+            btnEl.disabled = false;
+            btnEl.textContent = textoOriginal;
+            alert(res.error || 'No se pudo cancelar la reserva.');
+            return;
+          }
+          reserva.estado = res.estado;
+          if (res.waUrl) reserva.waUrl = res.waUrl;
+          if (typeof res.notas !== 'undefined') reserva.notas = res.notas;
+          actualizarReservaEnLista_(reserva);
+          renderStats_();
+          var nueva = crearTarjetaReserva_(reserva);
+          tarjetaEl.replaceWith(nueva);
+        })
+        .withFailureHandler(function (err) {
+          btnEl.disabled = false;
+          btnEl.textContent = textoOriginal;
+          alert('Error: ' + err.message);
+        })
+        .cancelarReservaAdmin(estado.token, reserva.row, motivo);
+    }
+
+    function prepararLinkWhatsapp_(reserva, tarjetaEl, btnEl) {
+      var tipo = btnEl.dataset.wa;
+      btnEl.disabled = true;
+      btnEl.innerHTML = '<span class="cargando"></span>';
+
+      google.script.run
+        .withSuccessHandler(function (res) {
+          if (!res.ok) {
+            btnEl.disabled = false;
+            btnEl.textContent = 'Preparar enlace de WhatsApp';
+            alert(res.error || 'No se pudo generar el enlace.');
+            return;
+          }
+          reserva.waUrl = res.waUrl;
+          actualizarReservaEnLista_(reserva);
+          var nueva = crearTarjetaReserva_(reserva);
+          tarjetaEl.replaceWith(nueva);
+        })
+        .withFailureHandler(function (err) {
+          btnEl.disabled = false;
+          btnEl.textContent = 'Preparar enlace de WhatsApp';
+          alert('Error: ' + err.message);
+        })
+        .generarLinkWhatsappReserva(estado.token, reserva.row, tipo);
+    }
+
+    function actualizarReservaEnLista_(reserva) {
+      var idx = estado.reservas.findIndex(function (x) { return x.row === reserva.row; });
+      if (idx > -1) estado.reservas[idx] = reserva;
+    }
+
+</script>

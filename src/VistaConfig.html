@@ -1,0 +1,280 @@
+<script>
+  /* ==========================================================================
+     VISTA CONFIGURACIÓN — datos del negocio y pagos.
+     Separado de Admin.html según DESIGN.md. Alcance global a propósito:
+     Apps Script concatena los includes en la misma página.
+     ========================================================================== */
+    // ------------------------------------------------------------------
+    // CONFIGURACIÓN
+    // ------------------------------------------------------------------
+
+    function cargarConfig_(forzar) {
+      if (estado.configCargando) return;
+      if (estado.config && !forzar) {
+        renderConfig_();
+        return;
+      }
+
+      estado.configCargando = true;
+      estado.configError = '';
+      renderConfig_();
+
+      google.script.run
+        .withSuccessHandler(function (res) {
+          estado.configCargando = false;
+          if (!res.ok) estado.configError = res.error || 'No se pudo cargar la configuración.';
+          else {
+            estado.config = res.config;
+            estado.configServicios = res.servicios || [];
+          }
+          renderConfig_();
+        })
+        .withFailureHandler(function (err) {
+          estado.configCargando = false;
+          estado.configError = 'Error: ' + err.message;
+          renderConfig_();
+        })
+        .getConfigAdmin(estado.token);
+    }
+
+    function esVerdadero_(valor) {
+      return ['TRUE', 'SI', 'SÍ', '1'].indexOf(String(valor || '').trim().toUpperCase()) !== -1;
+    }
+
+    function renderConfig_() {
+      var form = document.getElementById('formConfig');
+      if (!form) return;
+
+      var btn = document.getElementById('btnGuardarConfig');
+      if (estado.configCargando) {
+        if (btn) btn.disabled = true;
+        setTexto_('configEstado', 'Cargando configuración…');
+        return;
+      }
+
+      if (btn) btn.disabled = estado.configGuardando;
+
+      if (estado.configError) {
+        setTexto_('configEstado', estado.configError);
+        return;
+      }
+
+      var c = estado.config;
+      if (!c) return;
+
+      // No pisar lo que el usuario ya editó si vuelve a entrar a la página.
+      if (!form.dataset.cargado) {
+        document.getElementById('cfgNombre').value = c.negocio_nombre || '';
+        document.getElementById('cfgDireccion').value = c.negocio_direccion || '';
+        document.getElementById('cfgPagoEfectivo').checked = esVerdadero_(c.pago_efectivo);
+        document.getElementById('cfgPagoQr').checked = esVerdadero_(c.pago_qr);
+        document.getElementById('cfgInstrucciones').value = c.pago_instrucciones || '';
+
+        document.getElementById('cfgFidelidadActiva').checked = esVerdadero_(c.fidelidad_activa);
+        document.getElementById('cfgFidelidadMeta').value = c.fidelidad_visitas_meta || '5';
+        document.getElementById('cfgFidelidadVigencia').value = c.fidelidad_vigencia_dias || '0';
+
+        var selectServicio = document.getElementById('cfgFidelidadServicio');
+        var servicios = estado.configServicios || [];
+        selectServicio.innerHTML = '<option value="">Elegí un servicio</option>' +
+          servicios.map(function (s) {
+            return '<option value="' + s.id + '">' + escapeHtml_(s.nombre) + (s.activo ? '' : ' (inactivo)') + '</option>';
+          }).join('');
+        selectServicio.value = c.fidelidad_servicio_id || '';
+
+        form.dataset.cargado = '1';
+      }
+
+      renderQrPreview_(estado.configQrNuevo || c.pago_qr_imagen || '');
+      if (!estado.configGuardando) setTexto_('configEstado', '');
+    }
+
+    function renderQrPreview_(dataUrl) {
+      var cont = document.getElementById('cfgQrPreview');
+      if (!cont) return;
+
+      if (!dataUrl) {
+        cont.innerHTML = '<span class="config-qr__vacio">Sin imagen cargada. El pago por QR quedará deshabilitado.</span>';
+        return;
+      }
+
+      cont.innerHTML =
+        '<img alt="Vista previa del QR de pago" src="' + escapeAttr_(dataUrl) + '">' +
+        '<span class="config-qr__vacio">' +
+          (estado.configQrNuevo ? 'Imagen nueva lista para guardar.' : 'Imagen guardada.') +
+        '</span>';
+    }
+
+    function previsualizarQrElegido_() {
+      var input = document.getElementById('cfgQrArchivo');
+      var archivo = input && input.files && input.files[0];
+      if (!archivo) return;
+
+      if (!/^image\/(png|jpe?g|webp)$/.test(archivo.type)) {
+        setTexto_('configEstado', 'Formato no válido. Usá PNG, JPG o WebP.');
+        input.value = '';
+        return;
+      }
+
+      setTexto_('configEstado', 'Procesando imagen…');
+
+      comprimirQr_(archivo, function (dataUrl) {
+        if (!dataUrl) {
+          setTexto_('configEstado', 'No se pudo procesar la imagen. Probá con una más chica.');
+          input.value = '';
+          return;
+        }
+        estado.configQrNuevo = dataUrl;
+        renderQrPreview_(dataUrl);
+        setTexto_('configEstado', '');
+      });
+    }
+
+    /**
+     * Redimensiona y comprime la imagen del QR en el navegador. El resultado
+     * tiene que entrar en una celda de Sheets (50.000 caracteres), así que
+     * apuntamos a menos de 47.000 caracteres de base64.
+     */
+    function comprimirQr_(archivo, alTerminar) {
+      var lector = new FileReader();
+
+      lector.onload = function () {
+        var img = new Image();
+        img.onload = function () {
+          var max = 720;
+          var escala = Math.min(1, max / Math.max(img.width, img.height));
+          var lienzo = document.createElement('canvas');
+          lienzo.width = Math.max(1, Math.round(img.width * escala));
+          lienzo.height = Math.max(1, Math.round(img.height * escala));
+
+          var ctx = lienzo.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, lienzo.width, lienzo.height);
+          ctx.drawImage(img, 0, 0, lienzo.width, lienzo.height);
+
+          var data = lienzo.toDataURL('image/png');
+          if (data.length > 47000) {
+            var calidades = [0.92, 0.85, 0.75, 0.65, 0.55];
+            for (var i = 0; i < calidades.length && data.length > 47000; i++) {
+              data = lienzo.toDataURL('image/jpeg', calidades[i]);
+            }
+          }
+
+          alTerminar(data.length <= 47000 ? data : '');
+        };
+        img.onerror = function () { alTerminar(''); };
+        img.src = lector.result;
+      };
+
+      lector.onerror = function () { alTerminar(''); };
+      lector.readAsDataURL(archivo);
+    }
+
+    function guardarConfig_() {
+      if (estado.configGuardando) return;
+
+      var nombre = document.getElementById('cfgNombre').value.trim();
+      var direccion = document.getElementById('cfgDireccion').value.trim();
+      var pagoEfectivo = document.getElementById('cfgPagoEfectivo').checked;
+      var pagoQr = document.getElementById('cfgPagoQr').checked;
+      var instrucciones = document.getElementById('cfgInstrucciones').value.trim();
+      var fidActiva = document.getElementById('cfgFidelidadActiva').checked;
+      var fidMeta = Number(document.getElementById('cfgFidelidadMeta').value) || 5;
+      var fidServicio = document.getElementById('cfgFidelidadServicio').value;
+      var fidVigencia = Number(document.getElementById('cfgFidelidadVigencia').value) || 0;
+      var qrActual = (estado.config && estado.config.pago_qr_imagen) || '';
+
+      if (nombre.length < 2) {
+        setTexto_('configEstado', 'Ingresá el nombre del negocio.');
+        return;
+      }
+      if (!pagoEfectivo && !pagoQr) {
+        setTexto_('configEstado', 'Habilitá al menos una forma de pago.');
+        return;
+      }
+      if (pagoQr && !estado.configQrNuevo && !qrActual) {
+        setTexto_('configEstado', 'Subí la imagen del QR para habilitar el pago por QR.');
+        return;
+      }
+      if (fidMeta < 2 || fidMeta > 50) {
+        setTexto_('configEstado', 'La meta de visitas debe estar entre 2 y 50.');
+        return;
+      }
+      if (fidActiva && !fidServicio) {
+        setTexto_('configEstado', 'Elegí el servicio que se regala para activar la fidelidad.');
+        return;
+      }
+      if (fidVigencia < 0 || fidVigencia > 365) {
+        setTexto_('configEstado', 'La vigencia debe estar entre 0 y 365 días.');
+        return;
+      }
+
+      estado.configGuardando = true;
+      renderConfig_();
+      setTexto_('configEstado', 'Guardando…');
+
+      google.script.run
+        .withSuccessHandler(function (res) {
+          estado.configGuardando = false;
+          var btn = document.getElementById('btnGuardarConfig');
+          if (btn) btn.disabled = false;
+
+          if (!res.ok) {
+            setTexto_('configEstado', res.error || 'No se pudo guardar la configuración.');
+            return;
+          }
+
+          estado.config = {
+            negocio_nombre: nombre,
+            negocio_direccion: direccion,
+            pago_efectivo: pagoEfectivo ? 'TRUE' : 'FALSE',
+            pago_qr: pagoQr ? 'TRUE' : 'FALSE',
+            pago_instrucciones: instrucciones,
+            pago_qr_imagen: estado.configQrNuevo || qrActual,
+            fidelidad_activa: fidActiva ? 'TRUE' : 'FALSE',
+            fidelidad_visitas_meta: String(fidMeta),
+            fidelidad_servicio_id: fidServicio,
+            fidelidad_vigencia_dias: String(fidVigencia)
+          };
+          estado.configQrNuevo = '';
+          estado.fidelidad = null;
+
+          var inputQr = document.getElementById('cfgQrArchivo');
+          if (inputQr) inputQr.value = '';
+          var form = document.getElementById('formConfig');
+          if (form) form.dataset.cargado = '';
+
+          actualizarMarcaNegocio_(nombre);
+          renderConfig_();
+          setTexto_('configEstado', 'Cambios guardados.');
+        })
+        .withFailureHandler(function (err) {
+          estado.configGuardando = false;
+          var btn = document.getElementById('btnGuardarConfig');
+          if (btn) btn.disabled = false;
+          setTexto_('configEstado', 'Error: ' + err.message);
+        })
+        .guardarConfigAdmin(estado.token, {
+          negocio_nombre: nombre,
+          negocio_direccion: direccion,
+          pago_efectivo: pagoEfectivo,
+          pago_qr: pagoQr,
+          pago_instrucciones: instrucciones,
+          pago_qr_imagen: estado.configQrNuevo || '',
+          fidelidad_activa: fidActiva,
+          fidelidad_visitas_meta: fidMeta,
+          fidelidad_servicio_id: fidServicio,
+          fidelidad_vigencia_dias: fidVigencia
+        });
+    }
+
+    function actualizarMarcaNegocio_(nombre) {
+      NEGOCIO_NOMBRE = nombre;
+      ['cargaNombreNegocio', 'loginNombreNegocio', 'sidebarNombreNegocio'].forEach(function (id) {
+        setTexto_(id, nombre);
+      });
+      inicializarMarca_();
+      document.title = (RUTAS[estado.ruta] ? RUTAS[estado.ruta].titulo : 'Panel') + ' · ' + NEGOCIO_NOMBRE + ' Admin';
+    }
+
+</script>

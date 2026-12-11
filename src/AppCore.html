@@ -1,0 +1,842 @@
+<script>
+  /* ==========================================================================
+     APP CORE — estado, sesión, ruteo, fechas, sondeo y utilidades.
+     Separado de Admin.html según DESIGN.md. Alcance global a propósito:
+     Apps Script concatena los includes en la misma página.
+     ========================================================================== */
+    var ETIQUETA_ESPECIALISTA = 'Especialista';
+
+    /**
+     * Aplica la etiqueta de la config (p. ej. "Manicurista") a los textos del
+     * panel: la variable, el nav y el título de la sección.
+     */
+    function aplicarEtiquetaEspecialista_(etiqueta) {
+      var base = String(etiqueta || '').trim() || 'Especialista';
+      ETIQUETA_ESPECIALISTA = base;
+      RUTAS.especialistas.titulo = base + 's';
+      setTexto_('navEspecialistas', base + 's');
+    }
+    var INTERVALO_SONDEO_MS = 20000;
+    var REGISTROS_POR_PAGINA = 10;
+
+    var ICONO_CALENDARIO = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18"/></svg>';
+    var ICONO_USUARIOS = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>';
+    var ICONO_SERVICIOS = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.12 15.88M14.47 14.48 20 20M8.12 8.12 12 12"/></svg>';
+    var ICONO_ESPECIALISTAS = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>';
+    var ICONO_RELOJ = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
+    var ICONO_ESTRELLA = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18"/><path d="m12 14 .9 1.8 2 .3-1.45 1.4.35 2-1.8-.95-1.8.95.35-2L9.1 16.1l2-.3.9-1.8Z"/></svg>';
+    var ICONO_ALERTA = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg>';
+
+    var RUTAS = {
+      agenda: { titulo: 'Agenda', subtitulo: 'Reservas y estado del día' },
+      clientes: { titulo: 'Clientes', subtitulo: 'Personas que reservaron al menos una vez' },
+      dashboard: { titulo: 'Dashboard', subtitulo: 'Ingresos de hoy, la semana y el mes' },
+      configuracion: { titulo: 'Configuración', subtitulo: 'Datos del negocio y formas de pago' },
+      reportes: { titulo: 'Reportes', subtitulo: 'Ingresos y ocupación por período' },
+      servicios: { titulo: 'Servicios', subtitulo: 'Catálogo, precios y duraciones' },
+      especialistas: { titulo: 'Especialistas', subtitulo: 'Equipo y orden de atención' },
+      horarios: { titulo: 'Horarios', subtitulo: 'Disponibilidad semanal por especialista' },
+      bloqueos: { titulo: 'Bloqueos', subtitulo: 'Excepciones puntuales de disponibilidad' },
+      'dias-especiales': { titulo: 'Días especiales', subtitulo: 'Excepciones por fecha: feriados y domingos' }
+    };
+
+    var PAGINAS = {
+      agenda: 'paginaAgenda',
+      clientes: 'paginaClientes',
+      dashboard: 'paginaDashboard',
+      configuracion: 'paginaConfiguracion',
+      reportes: 'paginaReportes',
+      servicios: 'paginaServicios',
+      especialistas: 'paginaEspecialistas',
+      horarios: 'paginaHorarios',
+      bloqueos: 'paginaBloqueos',
+      'dias-especiales': 'paginaDiasEspeciales'
+    };
+
+    var DIAS_SEMANA = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+
+    var estado = {
+      token: null,
+      reservas: [],
+      filtro: 'todas',
+      pagina: 1,
+      ruta: 'agenda',
+      intervaloSondeo: null,
+      vistos: {},
+      nuevasSinVer: {},
+      catalogos: null,
+      catalogosCargando: false,
+      catalogosEspera: [],
+      catalogosError: '',
+      moneda: '',
+      reporte: null,
+      reporteCargando: false,
+      reporteError: '',
+      reporteRango: null,
+      dashboard: null,
+      dashboardCargando: false,
+      dashboardError: '',
+      config: null,
+      configServicios: [],
+      configCargando: false,
+      configError: '',
+      configGuardando: false,
+      configQrNuevo: '',
+      fidelidad: null,
+      fidelidadCargando: false
+    };
+
+    var _hoyISO = null;
+
+    document.addEventListener('DOMContentLoaded', function () {
+      inicializarMarca_();
+      inicializarCamposFecha_(document);
+      inicializarNavegacion_();
+      inicializarControles_();
+      inicializarModal_();
+
+      document.getElementById('btnSalir').onclick = cerrarSesion_;
+      document.getElementById('avisoNuevas').onclick = verReservasNuevas_;
+
+      var chip = document.getElementById('fechaHoy');
+      var chipTexto = fechaChip_();
+      if (chipTexto) chip.textContent = chipTexto; else chip.classList.add('oculto');
+
+      var tokenGuardado = null;
+      try { tokenGuardado = sessionStorage.getItem('agendaAdminToken'); } catch (e) {}
+
+      if (ADMIN_AUTH_MODE === 'sin_configurar') {
+        mostrarLogin_();
+        return;
+      }
+
+      var btnLogin = document.getElementById('btnLogin');
+      if (btnLogin) {
+        btnLogin.onclick = hacerLogin_;
+        document.addEventListener('keydown', function (e) {
+          if (e.key === 'Enter' && !document.getElementById('pantallaLogin').classList.contains('oculto')) hacerLogin_();
+        });
+      }
+
+      if (tokenGuardado) {
+        estado.token = tokenGuardado;
+        cargarReservas_(true);
+      } else {
+        mostrarLogin_();
+      }
+
+      // Pausa el sondeo cuando la pestaña no está a la vista para ahorrar
+      // cuota de Apps Script y refresca al volver.
+      document.addEventListener('visibilitychange', function () {
+        if (document.hidden) {
+          detenerSondeo_();
+        } else if (estado.token && !document.getElementById('adminShell').classList.contains('oculto')) {
+          sondearNuevasReservas_();
+          iniciarSondeo_();
+        }
+      });
+    });
+
+    // ------------------------------------------------------------------
+    // INICIALIZACIÓN
+    // ------------------------------------------------------------------
+
+    function inicializarMarca_() {
+      var iniciales = iniciales_(NEGOCIO_NOMBRE);
+      ['loginLogo', 'sidebarLogo', 'cargaLogo'].forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el) el.textContent = iniciales;
+      });
+    }
+
+    function inicializarNavegacion_() {
+      var btnMenu = document.getElementById('btnMenu');
+      var btnCerrar = document.getElementById('btnCerrarSidebar');
+      var overlay = document.getElementById('sidebarOverlay');
+      var sidebar = document.getElementById('sidebar');
+
+      btnMenu.onclick = abrirSidebar_;
+      btnCerrar.onclick = function () { cerrarSidebar_(true); };
+      overlay.onclick = function () { cerrarSidebar_(true); };
+
+      document.querySelectorAll('.nav-item[data-ruta]').forEach(function (a) {
+        a.addEventListener('click', function () { cerrarSidebar_(false); });
+      });
+
+      document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && document.body.classList.contains('sidebar-abierta')) cerrarSidebar_(true);
+      });
+
+      window.addEventListener('hashchange', renderRuta_);
+
+      window.addEventListener('resize', function () {
+        if (window.innerWidth >= 1024) cerrarSidebar_(false);
+        sincronizarSidebarInert_();
+      });
+
+      sincronizarSidebarInert_();
+
+      sidebar.addEventListener('keydown', function (e) {
+        if (e.key !== 'Tab' || window.innerWidth >= 1024) return;
+        var focusables = Array.prototype.slice.call(
+          sidebar.querySelectorAll('a[href], button:not([disabled])')
+        ).filter(function (el) { return el.offsetParent !== null; });
+        if (!focusables.length) return;
+        var primero = focusables[0];
+        var ultimo = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === primero) {
+          e.preventDefault();
+          ultimo.focus();
+        } else if (!e.shiftKey && document.activeElement === ultimo) {
+          e.preventDefault();
+          primero.focus();
+        }
+      });
+    }
+
+    function inicializarControles_() {
+      document.querySelectorAll('.filtro').forEach(function (btn) {
+        btn.onclick = function () { aplicarFiltro_(btn.dataset.estado); };
+      });
+      document.querySelectorAll('.stat[data-filtro]').forEach(function (btn) {
+        btn.onclick = function () { aplicarFiltro_(btn.dataset.filtro); };
+      });
+      document.getElementById('btnNuevoServicio').onclick = function () { abrirEditorServicio_(null); };
+      document.getElementById('btnNuevoEspecialista').onclick = function () { abrirEditorEspecialista_(null); };
+      document.getElementById('btnNuevoHorario').onclick = function () { abrirEditorHorario_(null); };
+      document.getElementById('btnNuevoBloqueo').onclick = function () { abrirEditorBloqueo_(null); };
+      document.getElementById('btnNuevoDia').onclick = function () { abrirEditorDia_(null); };
+      document.getElementById('btnAplicarReporte').onclick = function () { aplicarRangoReporte_(); };
+      document.getElementById('btnReporteMesActual').onclick = function () { presetReporte_('mes-actual'); };
+      document.getElementById('btnReporteMesAnterior').onclick = function () { presetReporte_('mes-anterior'); };
+
+      var btnDashboard = document.getElementById('btnActualizarDashboard');
+      if (btnDashboard) btnDashboard.onclick = function () { cargarDashboard_(true); };
+
+      var formConfig = document.getElementById('formConfig');
+      if (formConfig) {
+        formConfig.onsubmit = function (e) {
+          e.preventDefault();
+          guardarConfig_();
+        };
+      }
+
+      var inputQr = document.getElementById('cfgQrArchivo');
+      if (inputQr) inputQr.onchange = previsualizarQrElegido_;
+    }
+
+    function abrirSidebar_() {
+      document.body.classList.add('sidebar-abierta');
+      document.getElementById('sidebarOverlay').hidden = false;
+      document.getElementById('btnMenu').setAttribute('aria-expanded', 'true');
+      sincronizarSidebarInert_();
+      var primero = document.querySelector('#sidebar .nav-item');
+      if (primero) primero.focus();
+    }
+
+    function cerrarSidebar_(devolverFoco) {
+      document.body.classList.remove('sidebar-abierta');
+      var overlay = document.getElementById('sidebarOverlay');
+      if (overlay) overlay.hidden = true;
+      var btnMenu = document.getElementById('btnMenu');
+      if (btnMenu) btnMenu.setAttribute('aria-expanded', 'false');
+      sincronizarSidebarInert_();
+      if (devolverFoco && btnMenu) btnMenu.focus();
+    }
+
+    // En mobile el sidebar cerrado queda fuera de pantalla; sin `inert` sus
+    // enlaces siguen siendo alcanzables con Tab y lectores de pantalla.
+    function sincronizarSidebarInert_() {
+      var sidebar = document.getElementById('sidebar');
+      if (!sidebar) return;
+      var cerradoEnMovil = window.innerWidth < 1024 &&
+        !document.body.classList.contains('sidebar-abierta');
+      if (cerradoEnMovil) sidebar.setAttribute('inert', '');
+      else sidebar.removeAttribute('inert');
+    }
+
+    // ------------------------------------------------------------------
+    // SESIÓN
+    // ------------------------------------------------------------------
+
+    function mostrarLogin_() {
+      detenerSondeo_();
+      document.getElementById('pantallaCarga').classList.add('oculto');
+      document.getElementById('adminShell').classList.add('oculto');
+      document.getElementById('pantallaLogin').classList.remove('oculto');
+
+      if (window.innerWidth >= 900) {
+        var foco = document.getElementById('inPin') || document.getElementById('inUsuario');
+        if (foco) {
+          try { foco.focus(); } catch (e) {}
+        }
+      }
+    }
+
+    function mostrarApp_() {
+      document.getElementById('pantallaCarga').classList.add('oculto');
+      document.getElementById('pantallaLogin').classList.add('oculto');
+      document.getElementById('adminShell').classList.remove('oculto');
+      renderStats_();
+      renderRuta_();
+      iniciarSondeo_();
+    }
+
+    function hacerLogin_() {
+      if (ADMIN_AUTH_MODE === 'sin_configurar') return;
+
+      var btn = document.getElementById('btnLogin');
+      if (!btn || btn.disabled) return;
+
+      var credenciales = {};
+      if (ADMIN_AUTH_MODE === 'pin') {
+        credenciales.pin = document.getElementById('inPin').value;
+      } else {
+        credenciales.usuario = document.getElementById('inUsuario').value;
+        credenciales.clave = document.getElementById('inClave').value;
+      }
+
+      var errorEl = document.getElementById('errorLogin');
+      errorEl.textContent = '';
+      btn.disabled = true;
+      var textoOriginal = btn.textContent;
+      btn.innerHTML = '<span class="cargando-linea"><span class="cargando"></span> Ingresando…</span>';
+
+      function restaurarBoton_() {
+        btn.disabled = false;
+        btn.textContent = textoOriginal;
+      }
+
+      google.script.run
+        .withSuccessHandler(function (res) {
+          if (!res.ok) {
+            restaurarBoton_();
+            errorEl.textContent = res.error;
+            return;
+          }
+          estado.token = res.token;
+          try { sessionStorage.setItem('agendaAdminToken', res.token); } catch (e) {}
+          cargarReservas_(false, restaurarBoton_);
+        })
+        .withFailureHandler(function (err) {
+          restaurarBoton_();
+          errorEl.textContent = 'Error: ' + err.message;
+        })
+        .iniciarSesionAdmin(credenciales);
+    }
+
+    function cerrarSesion_() {
+      if (estado.token) google.script.run.cerrarSesionAdmin(estado.token);
+      try { sessionStorage.removeItem('agendaAdminToken'); } catch (e) {}
+      estado.token = null;
+      estado.reservas = [];
+      estado.vistos = {};
+      estado.nuevasSinVer = {};
+      estado.filtro = 'todas';
+      estado.pagina = 1;
+      estado.catalogos = null;
+      estado.catalogosError = '';
+      estado.reporte = null;
+      estado.reporteError = '';
+      estado.reporteRango = null;
+      detenerSondeo_();
+      try { if (location.hash) location.hash = ''; } catch (e) {}
+      mostrarLogin_();
+    }
+
+    function cargarReservas_(esAutoLogin, alTerminar) {
+      document.getElementById('pantallaLogin').classList.add('oculto');
+      document.getElementById('adminShell').classList.add('oculto');
+      document.getElementById('pantallaCarga').classList.remove('oculto');
+
+      google.script.run
+        .withSuccessHandler(function (res) {
+          document.getElementById('pantallaCarga').classList.add('oculto');
+
+          if (!res.ok) {
+            try { sessionStorage.removeItem('agendaAdminToken'); } catch (e) {}
+            estado.token = null;
+            mostrarLogin_();
+            if (!esAutoLogin) document.getElementById('errorLogin').textContent = res.error;
+            if (alTerminar) alTerminar();
+            return;
+          }
+
+          estado.reservas = res.reservas;
+          aplicarEtiquetaEspecialista_(res.etiquetaEspecialista);
+          estado.moneda = res.moneda || '';
+
+          // La carga de base cuenta como "vista"; solo lo que llegue después
+          // por sondeo se marca como reserva nueva sin revisar.
+          estado.vistos = {};
+          res.reservas.forEach(function (r) { estado.vistos[r.row] = true; });
+          estado.nuevasSinVer = {};
+          estado.pagina = 1;
+          renderAvisoNuevas_();
+
+          mostrarApp_();
+          if (alTerminar) alTerminar();
+        })
+        .withFailureHandler(function (err) {
+          document.getElementById('pantallaCarga').classList.add('oculto');
+          mostrarLogin_();
+          var errorEl = document.getElementById('errorLogin');
+          if (errorEl) errorEl.textContent = 'Error: ' + err.message;
+          if (alTerminar) alTerminar();
+        })
+        .getReservasAdmin(estado.token);
+    }
+
+    // ------------------------------------------------------------------
+    // RUTEO POR HASH
+    // ------------------------------------------------------------------
+
+    function rutaDesdeHash_() {
+      var m = String(location.hash || '').match(/^#\/?([a-z-]+)/i);
+      var ruta = m ? m[1].toLowerCase() : 'agenda';
+      return RUTAS[ruta] ? ruta : 'agenda';
+    }
+
+    function renderRuta_() {
+      if (!estado.token) return;
+
+      var ruta = rutaDesdeHash_();
+      estado.ruta = ruta;
+      var def = RUTAS[ruta];
+
+      setTexto_('tituloPagina', def.titulo);
+      setTexto_('subtituloPagina', def.subtitulo);
+      document.title = def.titulo + ' · ' + NEGOCIO_NOMBRE + ' Admin';
+
+      document.querySelectorAll('.nav-item[data-ruta]').forEach(function (a) {
+        var activo = a.dataset.ruta === ruta;
+        a.classList.toggle('activo', activo);
+        if (activo) a.setAttribute('aria-current', 'page');
+        else a.removeAttribute('aria-current');
+      });
+
+      Object.keys(PAGINAS).forEach(function (clave) {
+        var pagina = document.getElementById(PAGINAS[clave]);
+        if (pagina) pagina.classList.toggle('oculto', clave !== ruta);
+      });
+
+      if (ruta === 'agenda') {
+        renderLista_();
+      } else if (ruta === 'clientes') {
+        renderClientes_();
+        cargarFidelidad_(true);
+      } else if (ruta === 'dashboard') {
+        cargarDashboard_();
+      } else if (ruta === 'configuracion') {
+        cargarConfig_();
+      } else if (ruta === 'reportes') {
+        prepararReportes_();
+      } else {
+        renderCatalogo_(ruta);
+        cargarCatalogos_(function () { renderCatalogo_(ruta); });
+      }
+
+      cerrarSidebar_(false);
+
+      var main = document.getElementById('contenidoAdmin');
+      if (main) {
+        try { main.focus({ preventScroll: true }); } catch (e) { main.focus(); }
+      }
+    }
+
+
+    // ------------------------------------------------------------------
+    // UTILIDADES DE FECHA (dd/mm/aaaa)
+    // ------------------------------------------------------------------
+
+
+
+
+    function dosDigitos_(n) { return ('0' + n).slice(-2); }
+
+    function ymd_(anio, mes, dia) {
+      return anio + '-' + dosDigitos_(mes) + '-' + dosDigitos_(dia);
+    }
+
+    // ------------------------------------------------------------------
+    // CAMPO DE FECHA EN ESPAÑOL (dd/mm/aaaa)
+    //
+    // Los <input type="date"> nativos muestran el formato según el idioma
+    // del navegador y `lang="es"` no lo cambia de forma confiable. Por eso
+    // el panel usa un texto propio en dd/mm/aaaa y, detrás, un input date
+    // oculto que solo sirve para abrir el calendario nativo.
+    // ------------------------------------------------------------------
+
+    var ICONO_CALENDARIO_ =
+      '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" ' +
+      'stroke-width="2" stroke-linecap="round" aria-hidden="true">' +
+      '<rect x="3" y="5" width="18" height="16" rx="2"></rect>' +
+      '<path d="M16 3v4M8 3v4M3 11h18"></path></svg>';
+
+    function fechaISOaTexto_(iso) {
+      var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ''));
+      if (!m) return '';
+      return m[3] + '/' + m[2] + '/' + m[1];
+    }
+
+    function fechaTextoAIso_(texto) {
+      var m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(String(texto || '').trim());
+      if (!m) return '';
+      var dia = Number(m[1]);
+      var mes = Number(m[2]);
+      var anio = Number(m[3]);
+      if (anio < 1900 || anio > 2200 || mes < 1 || mes > 12 || dia < 1) return '';
+      var fecha = new Date(Date.UTC(anio, mes - 1, dia));
+      if (fecha.getUTCFullYear() !== anio ||
+          fecha.getUTCMonth() !== mes - 1 ||
+          fecha.getUTCDate() !== dia) {
+        return '';
+      }
+      return m[3] + '-' + m[2] + '-' + m[1];
+    }
+
+    function formatearFechaTexto_(el) {
+      var digitos = String(el.value || '').replace(/\D/g, '').slice(0, 8);
+      var salida = digitos.slice(0, 2);
+      if (digitos.length > 2) salida += '/' + digitos.slice(2, 4);
+      if (digitos.length > 4) salida += '/' + digitos.slice(4, 8);
+      if (el.value !== salida) el.value = salida;
+    }
+
+    function setFechaISO_(id, iso) {
+      var el = document.getElementById(id);
+      if (!el) return;
+      el.value = fechaISOaTexto_(iso);
+      el.setAttribute('aria-invalid', 'false');
+      var nativo = document.getElementById(id + 'Nativo');
+      var limpia = fechaTextoAIso_(el.value);
+      if (nativo && limpia) nativo.value = limpia;
+    }
+
+    function getFechaISO_(id) {
+      var el = document.getElementById(id);
+      return el ? fechaTextoAIso_(el.value) : '';
+    }
+
+    function campoFechaHtml_(id, etiqueta, valorISO) {
+      var texto = fechaISOaTexto_(valorISO);
+      var iso = fechaTextoAIso_(texto);
+      return '<div class="campo">' +
+          '<label for="' + id + '">' + etiqueta + '</label>' +
+          '<div class="campo-fecha" data-campo-fecha>' +
+            '<input type="text" id="' + id + '" inputmode="numeric" placeholder="dd/mm/aaaa" ' +
+              'maxlength="10" autocomplete="off" value="' + texto + '">' +
+            '<button type="button" class="campo-fecha__btn" ' +
+              'aria-label="Abrir calendario: ' + etiqueta + '" ' +
+              'title="Abrir calendario">' + ICONO_CALENDARIO_ + '</button>' +
+            '<input type="date" class="campo-fecha__nativo" id="' + id + 'Nativo" ' +
+              'tabindex="-1" aria-hidden="true" value="' + iso + '">' +
+          '</div>' +
+        '</div>';
+    }
+
+    function inicializarCamposFecha_(raiz) {
+      var cont = raiz || document;
+      var campos = cont.querySelectorAll('[data-campo-fecha]');
+
+      Array.prototype.forEach.call(campos, function (grupo) {
+        if (grupo.getAttribute('data-fecha-listo') === '1') return;
+        grupo.setAttribute('data-fecha-listo', '1');
+
+        var texto = grupo.querySelector('input[type="text"]');
+        var nativo = grupo.querySelector('input[type="date"]');
+        var btn = grupo.querySelector('.campo-fecha__btn');
+        if (!texto) return;
+
+        function validar_() {
+          var iso = fechaTextoAIso_(texto.value);
+          var invalido = texto.value !== '' && !iso;
+          texto.setAttribute('aria-invalid', invalido ? 'true' : 'false');
+          return iso;
+        }
+
+        texto.addEventListener('input', function () {
+          formatearFechaTexto_(texto);
+          var iso = validar_();
+          if (nativo && iso) nativo.value = iso;
+        });
+
+        texto.addEventListener('blur', function () {
+          var iso = validar_();
+          if (nativo && iso) nativo.value = iso;
+        });
+
+        if (!btn || !nativo) return;
+
+        btn.onclick = function () {
+          var iso = fechaTextoAIso_(texto.value);
+          if (iso) nativo.value = iso;
+          try {
+            if (typeof nativo.showPicker === 'function') {
+              nativo.showPicker();
+              return;
+            }
+          } catch (e) {
+            // Algunos navegadores bloquean showPicker dentro de iframes.
+          }
+          nativo.focus();
+        };
+
+        nativo.onchange = function () {
+          if (nativo.value) setFechaISO_(texto.id, nativo.value);
+          texto.focus();
+        };
+      });
+    }
+
+
+    // ------------------------------------------------------------------
+    // SONDEO DE RESERVAS NUEVAS
+    // ------------------------------------------------------------------
+
+    function iniciarSondeo_() {
+      detenerSondeo_();
+      estado.intervaloSondeo = setInterval(sondearNuevasReservas_, INTERVALO_SONDEO_MS);
+    }
+
+    function detenerSondeo_() {
+      if (estado.intervaloSondeo) {
+        clearInterval(estado.intervaloSondeo);
+        estado.intervaloSondeo = null;
+      }
+    }
+
+    function haySondeoBloqueado_() {
+      return !!document.querySelector('#listaReservas textarea, #listaReservas .cargando');
+    }
+
+    function sondearNuevasReservas_() {
+      if (!estado.token || haySondeoBloqueado_()) return;
+
+      google.script.run
+        .withSuccessHandler(function (res) {
+          if (!res.ok) return;
+          if (haySondeoBloqueado_()) return;
+
+          var anteriores = {};
+          estado.reservas.forEach(function (r) { anteriores[r.row] = r; });
+
+          res.reservas.forEach(function (r) {
+            if (!estado.vistos[r.row]) estado.nuevasSinVer[r.row] = true;
+          });
+
+          estado.reservas = res.reservas;
+          aplicarEtiquetaEspecialista_(res.etiquetaEspecialista);
+
+          renderAvisoNuevas_();
+          renderStats_();
+
+          if (estado.ruta === 'agenda') renderLista_(anteriores);
+          else if (estado.ruta === 'clientes') renderClientes_();
+        })
+        .withFailureHandler(function () { /* se reintenta en el próximo ciclo */ })
+        .getReservasAdmin(estado.token);
+    }
+
+    function marcarFilaVista_(row) {
+      estado.vistos[row] = true;
+      if (estado.nuevasSinVer[row]) {
+        delete estado.nuevasSinVer[row];
+        renderAvisoNuevas_();
+      }
+    }
+
+    function contarNuevasSinVer_() {
+      return Object.keys(estado.nuevasSinVer).length;
+    }
+
+    function renderAvisoNuevas_() {
+      var btn = document.getElementById('avisoNuevas');
+      if (!btn) return;
+      var n = contarNuevasSinVer_();
+      if (n === 0) {
+        btn.classList.add('oculto');
+        return;
+      }
+      btn.textContent = '🔔 ' + n + (n === 1 ? ' reserva nueva — ver' : ' reservas nuevas — ver');
+      btn.classList.remove('oculto');
+    }
+
+    /**
+     * Al tocar el aviso no se descartan las reservas nuevas: se muestran todas
+     * en la agenda con un borde dorado persistente hasta que el usuario
+     * confirme, complete o cancele cada una.
+     */
+    function verReservasNuevas_() {
+      estado.filtro = 'todas';
+      estado.pagina = 1;
+
+      if (estado.ruta !== 'agenda') {
+        location.hash = '#/agenda';
+        setTimeout(function () {
+          document.getElementById('listaReservas').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 60);
+        return;
+      }
+
+      aplicarFiltro_('todas');
+      document.getElementById('listaReservas').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    // ------------------------------------------------------------------
+    // PRÓXIMA CITA (hoy u otro día)
+    // ------------------------------------------------------------------
+
+    function horaActualHHMM_() {
+      try {
+        var partes = new Intl.DateTimeFormat('en-GB', {
+          hour: '2-digit', minute: '2-digit', hour12: false, timeZone: ZONA_HORARIA
+        }).formatToParts(new Date());
+        var v = {};
+        partes.forEach(function (p) { v[p.type] = p.value; });
+        return (v.hour === '24' ? '00' : v.hour) + ':' + v.minute;
+      } catch (e) {
+        var d = new Date();
+        return pad2_(d.getHours()) + ':' + pad2_(d.getMinutes());
+      }
+    }
+
+    /** Próximo turno pendiente o confirmado, de hoy en adelante. */
+    function proximaReserva_() {
+      var hoy = hoyISO_();
+      var ahora = horaActualHHMM_();
+
+      return estado.reservas.filter(function (r) {
+        if (r.estado !== 'pendiente' && r.estado !== 'confirmada') return false;
+        if (!r.fecha || r.fecha < hoy) return false;
+        if (r.fecha === hoy && String(r.horaInicio || '') < ahora) return false;
+        return true;
+      }).sort(function (a, b) {
+        return (a.fecha + ' ' + a.horaInicio).localeCompare(b.fecha + ' ' + b.horaInicio);
+      })[0] || null;
+    }
+
+    function renderRecordatorioProxima_() {
+      var btn = document.getElementById('recordatorioProxima');
+      if (!btn) return;
+
+      var r = proximaReserva_();
+      if (!r) {
+        btn.classList.add('oculto');
+        btn.innerHTML = '';
+        btn.onclick = null;
+        return;
+      }
+
+      var esHoy = r.fecha === hoyISO_();
+      var cuando = esHoy
+        ? 'Hoy a las ' + r.horaInicio
+        : ((r.fechaBonita || fechaISOaTexto_(r.fecha)) + ', ' + r.horaInicio);
+
+      btn.innerHTML =
+        '<span class="proxima-cita__cuerpo">' +
+          '<span class="proxima-cita__label">' + (esHoy ? 'Próxima cita de hoy' : 'Próxima cita · otro día') + '</span>' +
+          '<span class="proxima-cita__titulo">' + escapeHtml_(cuando + ' — ' + r.cliente) + '</span>' +
+          '<span class="proxima-cita__meta">' + escapeHtml_(r.servicio + ' con ' + r.especialista) + '</span>' +
+        '</span>' +
+        '<span class="badge badge-' + escapeAttr_(r.estado) + '">' + escapeHtml_(r.estado) + '</span>';
+
+      btn.onclick = function () { irAReserva_(r.row); };
+      btn.classList.remove('oculto');
+    }
+
+    function irAReserva_(row) {
+      var idx = estado.reservas.findIndex(function (r) { return Number(r.row) === Number(row); });
+
+      aplicarFiltro_('todas');
+
+      if (idx > -1) {
+        estado.pagina = Math.floor(idx / REGISTROS_POR_PAGINA) + 1;
+        renderLista_();
+      }
+
+      resaltarReserva_(row);
+    }
+
+    function resaltarReserva_(row) {
+      var tarjeta = document.querySelector('#listaReservas .reserva[data-row="' + Number(row) + '"]');
+      if (!tarjeta) return;
+      tarjeta.classList.add('reserva--nueva');
+      tarjeta.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+
+    // ------------------------------------------------------------------
+    // UTILIDADES
+    // ------------------------------------------------------------------
+
+    function iniciales_(nombre) {
+      var partes = String(nombre || '').trim().split(/\s+/).filter(Boolean);
+      if (!partes.length) return 'A';
+      if (partes.length === 1) return partes[0].slice(0, 2).toUpperCase();
+      return (partes[0].charAt(0) + partes[1].charAt(0)).toUpperCase();
+    }
+
+    function pad2_(n) { return ('0' + n).slice(-2); }
+
+    function hoyISO_() {
+      if (_hoyISO) return _hoyISO;
+      try {
+        var partes = new Intl.DateTimeFormat('en-CA', {
+          year: 'numeric', month: '2-digit', day: '2-digit', timeZone: ZONA_HORARIA
+        }).formatToParts(new Date());
+        var v = {};
+        partes.forEach(function (p) { v[p.type] = p.value; });
+        _hoyISO = v.year + '-' + v.month + '-' + v.day;
+      } catch (e) {
+        var d = new Date();
+        _hoyISO = d.getFullYear() + '-' + pad2_(d.getMonth() + 1) + '-' + pad2_(d.getDate());
+      }
+      return _hoyISO;
+    }
+
+    function esHoy_(r) {
+      return String(r.fecha || '') === hoyISO_();
+    }
+
+    function fechaChip_() {
+      try {
+        var locale = 'es-BO';
+        try { new Intl.DateTimeFormat(locale); } catch (e) { locale = 'es'; }
+        var partes = new Intl.DateTimeFormat(locale, {
+          weekday: 'short', day: 'numeric', month: 'short', timeZone: ZONA_HORARIA
+        }).formatToParts(new Date());
+        var v = {};
+        partes.forEach(function (p) { v[p.type] = p.value; });
+        return String(v.weekday || '').replace('.', '') + ' ' + v.day + ' ' + String(v.month || '').replace('.', '');
+      } catch (e) {
+        return '';
+      }
+    }
+
+    function setTexto_(id, valor) {
+      var el = document.getElementById(id);
+      if (el) el.textContent = String(valor);
+    }
+
+    function emptyState_(titulo, texto, icono) {
+      return '<div class="empty">' +
+        '<div class="empty__icono">' + icono + '</div>' +
+        '<h3>' + titulo + '</h3>' +
+        '<p class="texto-tenue">' + texto + '</p>' +
+      '</div>';
+    }
+
+    function escapeHtml_(str) {
+      var d = document.createElement('div');
+      d.textContent = str == null ? '' : String(str);
+      return d.innerHTML;
+    }
+
+    function escapeAttr_(str) {
+      return String(str == null ? '' : str)
+        .replace(/&/g, '&amp;')
+        .replace(/"/g, '&quot;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+    }
+</script>

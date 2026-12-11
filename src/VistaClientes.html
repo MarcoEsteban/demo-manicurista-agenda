@@ -1,0 +1,211 @@
+<script>
+  /* ==========================================================================
+     VISTA CLIENTES — listado, ficha y fidelidad.
+     Separado de Admin.html según DESIGN.md. Alcance global a propósito:
+     Apps Script concatena los includes en la misma página.
+     ========================================================================== */
+    // ------------------------------------------------------------------
+    // CLIENTES
+    // ------------------------------------------------------------------
+
+    function renderClientes_() {
+      var cont = document.getElementById('listaClientes');
+      if (!cont) return;
+
+      var mapa = {};
+
+      estado.reservas.forEach(function (r) {
+        var clave = String(r.telefono || '').replace(/\D/g, '') || ('nombre:' + String(r.cliente || '').toLowerCase());
+        if (!mapa[clave]) {
+          mapa[clave] = {
+            nombre: r.cliente || 'Sin nombre',
+            telefono: r.telefono || '',
+            email: r.email || '',
+            total: 0,
+            completadas: 0,
+            gastado: 0,
+            ultima: '',
+            fechaBonita: '',
+            ultimoServicio: '',
+            reservas: []
+          };
+        }
+
+        var c = mapa[clave];
+        c.total++;
+        c.reservas.push(r);
+        if (r.estado === 'completada') c.completadas++;
+        if (r.estado === 'confirmada' || r.estado === 'completada') c.gastado += Number(r.precio) || 0;
+        if (!c.email && r.email) c.email = r.email;
+
+        if (r.estado !== 'cancelada' && String(r.fecha || '') > c.ultima) {
+          c.ultima = r.fecha;
+          c.fechaBonita = r.fechaBonita;
+          c.ultimoServicio = r.servicio;
+        }
+      });
+
+      var clientes = Object.keys(mapa).map(function (k) { return mapa[k]; });
+
+      var fidelidadMapa = {};
+      var fidelidadActiva = !!(estado.fidelidad && estado.fidelidad.activa);
+      if (fidelidadActiva) {
+        (estado.fidelidad.estados || []).forEach(function (f) {
+          fidelidadMapa[f.telefono] = f;
+        });
+      }
+
+      clientes.forEach(function (c) {
+        var clave = String(c.telefono || '').replace(/\D/g, '');
+        c.fidelidad = fidelidadActiva ? (fidelidadMapa[clave] || null) : null;
+        c.reservas.sort(function (a, b) {
+          return String(b.fecha || '').localeCompare(String(a.fecha || '')) || ((b.id || 0) - (a.id || 0));
+        });
+      });
+
+      clientes.sort(function (a, b) { return String(b.ultima).localeCompare(String(a.ultima)); });
+
+      setTexto_('contadorClientes', clientes.length);
+
+      if (clientes.length === 0) {
+        cont.innerHTML = emptyState_(
+          'Todavía no hay clientes',
+          'Cuando alguien reserve, va a aparecer acá automáticamente.',
+          ICONO_USUARIOS
+        );
+        return;
+      }
+
+      cont.innerHTML = clientes.map(function (c, idx) {
+        var ultima = '';
+        if (c.fechaBonita) {
+          ultima = 'Última: ' + c.fechaBonita + (c.ultimoServicio ? ' · ' + c.ultimoServicio : '');
+        }
+
+        var historial = c.reservas.map(function (r) {
+          var detalle = escapeHtml_(r.fechaBonita || r.fecha || '') +
+            (r.horaInicio ? ' · ' + escapeHtml_(r.horaInicio) : '') +
+            (r.servicio ? ' · ' + escapeHtml_(r.servicio) : '') +
+            (r.especialista ? ' · ' + escapeHtml_(r.especialista) : '') +
+            (r.esBeneficio ? ' · Beneficio' : '') +
+            (r.precio ? ' · ' + escapeHtml_(formatearPrecio_(r.precio, estado.moneda)) : '');
+          return '<div class="cliente__historial-item">' +
+            '<span>' + detalle + '</span>' +
+            pillEstadoReserva_(r.estado) +
+          '</div>';
+        }).join('');
+
+        var gastadoChip = c.gastado > 0
+          ? '<span><strong>' + escapeHtml_(formatearPrecio_(c.gastado, estado.moneda)) + '</strong> en servicios</span>'
+          : '';
+
+        var fidelidadHtml = '';
+        if (c.fidelidad) {
+          if (c.fidelidad.premioDisponible) {
+            fidelidadHtml = '<div class="cliente__fidelidad cliente__fidelidad--premio">' +
+              '<span class="pill pill--ok">Premio disponible</span>' +
+              '<span class="texto-tenue">' + escapeHtml_(c.fidelidad.premioDescripcion || 'Premio de fidelidad') + '</span>' +
+              '<button type="button" class="btn btn-secundario cliente__canje" data-tel="' + escapeAttr_(c.fidelidad.telefono) + '">Canjear premio</button>' +
+            '</div>';
+          } else {
+            fidelidadHtml = '<div class="cliente__fidelidad">' +
+              '<span class="pill pill--off">' + c.fidelidad.visitasDesdePremio + '/' + c.fidelidad.meta + ' visitas</span>' +
+              '<span class="texto-tenue">Faltan ' + c.fidelidad.faltan + ' para el premio</span>' +
+            '</div>';
+          }
+        }
+
+        return '<article class="cliente">' +
+          '<div class="cliente__cabecera">' +
+            '<div class="cliente__avatar" aria-hidden="true">' + escapeHtml_(iniciales_(c.nombre)) + '</div>' +
+            '<div class="cliente__datos">' +
+              '<div class="cliente__nombre">' + escapeHtml_(c.nombre) + '</div>' +
+              '<div class="cliente__contacto">' + escapeHtml_(formatearTelefono_(c.telefono)) + (c.email ? ' · ' + escapeHtml_(c.email) : '') + '</div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="cliente__stats">' +
+            '<span><strong>' + c.total + '</strong> ' + (c.total === 1 ? 'reserva' : 'reservas') + '</span>' +
+            '<span><strong>' + c.completadas + '</strong> completadas</span>' +
+            gastadoChip +
+          '</div>' +
+          fidelidadHtml +
+          (ultima ? '<div class="cliente__ultima">' + escapeHtml_(ultima) + '</div>' : '') +
+          '<button type="button" class="cliente__toggle" data-idx="' + idx + '" aria-expanded="false">Ver historial</button>' +
+          '<div class="cliente__historial oculto">' + historial + '</div>' +
+        '</article>';
+      }).join('');
+
+      cont.querySelectorAll('.cliente__toggle').forEach(function (btn) {
+        btn.onclick = function () {
+          var panel = btn.nextElementSibling;
+          var abierto = !panel.classList.contains('oculto');
+          panel.classList.toggle('oculto', abierto);
+          btn.setAttribute('aria-expanded', abierto ? 'false' : 'true');
+          btn.textContent = abierto ? 'Ver historial' : 'Ocultar historial';
+        };
+      });
+
+      cont.querySelectorAll('.cliente__canje').forEach(function (btn) {
+        btn.onclick = function () { canjearPremio_(btn.dataset.tel, btn); };
+      });
+    }
+
+    function cargarFidelidad_(forzar) {
+      if (estado.fidelidadCargando) return;
+      if (estado.fidelidad && !forzar) { renderClientes_(); return; }
+
+      estado.fidelidadCargando = true;
+
+      google.script.run
+        .withSuccessHandler(function (res) {
+          estado.fidelidadCargando = false;
+          if (res && res.ok) estado.fidelidad = res;
+          renderClientes_();
+        })
+        .withFailureHandler(function () {
+          estado.fidelidadCargando = false;
+          renderClientes_();
+        })
+        .getFidelidadAdmin(estado.token);
+    }
+
+    function canjearPremio_(telefono, btn) {
+      if (!telefono) return;
+      if (!confirm('¿Canjear el premio de este cliente? La tarjeta vuelve a empezar.')) return;
+
+      btn.disabled = true;
+      btn.textContent = 'Canjeando…';
+
+      google.script.run
+        .withSuccessHandler(function (res) {
+          btn.disabled = false;
+          btn.textContent = 'Canjear premio';
+          if (!res.ok) {
+            alert(res.error || 'No se pudo canjear el premio.');
+            return;
+          }
+          cargarFidelidad_(true);
+        })
+        .withFailureHandler(function (err) {
+          btn.disabled = false;
+          btn.textContent = 'Canjear premio';
+          alert('Error: ' + err.message);
+        })
+        .canjearBeneficioAdmin(estado.token, telefono);
+    }
+
+    function pillEstadoReserva_(estadoReserva) {
+      var e = String(estadoReserva || '').toLowerCase();
+      var clase = e === 'cancelada' ? 'pill--cerrado'
+        : e === 'pendiente' ? 'pill--off'
+        : 'pill--ok';
+      return '<span class="pill ' + clase + '">' + escapeHtml_(e || '—') + '</span>';
+    }
+
+    function formatearTelefono_(telefono) {
+      var digitos = String(telefono || '').replace(/\D/g, '');
+      if (!digitos) return 'Sin teléfono';
+      return '+' + digitos;
+    }
+
+</script>

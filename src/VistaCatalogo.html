@@ -1,0 +1,744 @@
+<script>
+  /* ==========================================================================
+     VISTA CATÁLOGO — servicios, especialistas, horarios y días.
+     Separado de Admin.html según DESIGN.md. Alcance global a propósito:
+     Apps Script concatena los includes en la misma página.
+     ========================================================================== */
+    // ------------------------------------------------------------------
+    // CATÁLOGOS: servicios, especialistas, horarios y días especiales
+    // ------------------------------------------------------------------
+
+    var CONTENEDOR_CATALOGO = {
+      servicios: 'listaServicios',
+      especialistas: 'listaEspecialistas',
+      horarios: 'listaHorarios',
+      bloqueos: 'listaBloqueos',
+      'dias-especiales': 'listaDias'
+    };
+
+    function formatearPrecio_(n, moneda) {
+      var grupos = String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+      if (!moneda) return '$' + grupos;
+      if (moneda === 'BOB' || moneda === 'Bs') return 'Bs ' + grupos;
+      if (moneda === 'CLP') return '$' + grupos;
+      return grupos + ' ' + moneda;
+    }
+
+    function pillActivo_(activo) {
+      return '<span class="pill ' + (activo ? 'pill--ok' : 'pill--off') + '">' +
+        (activo ? 'Activo' : 'Inactivo') + '</span>';
+    }
+
+    function opcionesEspecialistas_(seleccionado, incluirTodos) {
+      var lista = estado.catalogos ? estado.catalogos.especialistas : [];
+      var html = incluirTodos ? '<option value="TODOS">Todos los especialistas</option>' : '';
+      lista.forEach(function (e) {
+        html += '<option value="' + e.id + '">' + escapeHtml_(e.nombre) +
+          (e.activo ? '' : ' (inactivo)') + '</option>';
+      });
+      return html;
+    }
+
+    function cargarCatalogos_(alTerminar) {
+      if (estado.catalogos) {
+        if (alTerminar) alTerminar();
+        return;
+      }
+      if (alTerminar) estado.catalogosEspera.push(alTerminar);
+      if (estado.catalogosCargando) return;
+
+      estado.catalogosCargando = true;
+      google.script.run
+        .withSuccessHandler(function (res) {
+          estado.catalogosCargando = false;
+          if (!res.ok) {
+            estado.catalogosError = res.error || 'No se pudieron cargar los catálogos.';
+          } else {
+            estado.catalogos = res;
+            estado.catalogosError = '';
+          }
+          var espera = estado.catalogosEspera;
+          estado.catalogosEspera = [];
+          renderCatalogo_(estado.ruta);
+          espera.forEach(function (fn) { if (fn) fn(); });
+        })
+        .withFailureHandler(function (err) {
+          estado.catalogosCargando = false;
+          estado.catalogosError = 'Error: ' + err.message;
+          estado.catalogosEspera = [];
+          renderCatalogo_(estado.ruta);
+        })
+        .getCatalogosAdmin(estado.token);
+    }
+
+    function refrescarCatalogos_(alTerminar) {
+      google.script.run
+        .withSuccessHandler(function (res) {
+          if (!res.ok) {
+            alert(res.error || 'No se pudieron cargar los catálogos.');
+            return;
+          }
+          estado.catalogos = res;
+          estado.catalogosError = '';
+          renderCatalogo_(estado.ruta);
+          if (alTerminar) alTerminar();
+        })
+        .withFailureHandler(function (err) {
+          alert('Error: ' + err.message);
+        })
+        .getCatalogosAdmin(estado.token);
+    }
+
+    function renderCatalogo_(ruta) {
+      var cont = document.getElementById(CONTENEDOR_CATALOGO[ruta]);
+      if (!cont) return;
+
+      if (!estado.catalogos) {
+        if (estado.catalogosError) {
+          cont.innerHTML = emptyState_(
+            'No se pudieron cargar los catálogos',
+            escapeHtml_(estado.catalogosError),
+            ICONO_ALERTA
+          );
+        } else {
+          cont.innerHTML = '<div class="catalogo-cargando"><span class="cargando"></span> Cargando catálogos…</div>';
+        }
+        return;
+      }
+
+      if (ruta === 'servicios') renderServicios_();
+      else if (ruta === 'especialistas') renderEspecialistas_();
+      else if (ruta === 'horarios') renderHorarios_();
+      else if (ruta === 'bloqueos') renderBloqueos_();
+      else if (ruta === 'dias-especiales') renderDiasEspeciales_();
+    }
+
+
+    function conectarAccionesCatalogo_(cont, tipo, lista, abrirEditor) {
+      cont.querySelectorAll('[data-accion]').forEach(function (btn) {
+        var itemEl = btn.closest('.catalogo-item');
+        if (!itemEl) return;
+        var row = Number(itemEl.dataset.row);
+        var item = lista.filter(function (x) { return Number(x.row) === row; })[0];
+        if (!item) return;
+
+        var accion = btn.dataset.accion;
+        if (accion === 'editar') {
+          btn.onclick = function () { abrirEditor(item); };
+        } else if (accion === 'activar') {
+          btn.onclick = function () { cambiarActivoCatalogo_(tipo, item.row, !item.activo, btn); };
+        } else if (accion === 'eliminar') {
+          btn.onclick = function () {
+            pedirConfirmacionEliminar_(tipo, item).then(function (confirmado) {
+              if (confirmado) eliminarCatalogo_(tipo, item.row, btn);
+            });
+          };
+        }
+      });
+    }
+
+    function renderServicios_() {
+      var c = estado.catalogos;
+      var cont = document.getElementById('listaServicios');
+      setTexto_('contadorServicios', c.servicios.length);
+
+      if (!c.servicios.length) {
+        cont.innerHTML = emptyState_(
+          'Todavía no hay servicios',
+          'Creá el primero con el botón "Nuevo servicio".',
+          ICONO_SERVICIOS
+        );
+        return;
+      }
+
+      cont.innerHTML = c.servicios.map(function (s) {
+        var alcance = s.especialista_id === 'TODOS' ? 'Todos los especialistas' : s.especialista;
+        var meta = s.duracion_minutos + ' min · ' + formatearPrecio_(s.precio, c.moneda) + ' · ' + alcance;
+        return '<article class="catalogo-item' + (s.activo ? '' : ' catalogo-item--inactivo') + '" data-row="' + s.row + '">' +
+          '<div class="catalogo-item__cuerpo">' +
+            '<div class="catalogo-item__titulo">' + escapeHtml_(s.nombre) + pillActivo_(s.activo) + '</div>' +
+            '<div class="catalogo-item__meta">' + escapeHtml_(meta) + '</div>' +
+            (s.descripcion ? '<div class="catalogo-item__notas">' + escapeHtml_(s.descripcion) + '</div>' : '') +
+          '</div>' +
+          '<div class="catalogo-item__acciones">' +
+            '<button type="button" class="btn btn-secundario" data-accion="editar">Editar</button>' +
+            '<button type="button" class="btn btn-texto" data-accion="activar">' + (s.activo ? 'Desactivar' : 'Activar') + '</button>' +
+          '</div>' +
+        '</article>';
+      }).join('');
+
+      conectarAccionesCatalogo_(cont, 'servicio', c.servicios, abrirEditorServicio_);
+    }
+
+    function renderEspecialistas_() {
+      var c = estado.catalogos;
+      var cont = document.getElementById('listaEspecialistas');
+      setTexto_('contadorEspecialistas', c.especialistas.length);
+
+      if (!c.especialistas.length) {
+        cont.innerHTML = emptyState_(
+          'Todavía no hay especialistas',
+          'Agregá a la primera persona del equipo para empezar a cargar horarios.',
+          ICONO_ESPECIALISTAS
+        );
+        return;
+      }
+
+      cont.innerHTML = c.especialistas.map(function (e) {
+        var color = /^#[0-9a-fA-F]{3,8}$/.test(e.color || '') ? e.color : '';
+        var avatar = e.foto_url
+          ? '<span class="catalogo-item__avatar"><img src="' + escapeAttr_(e.foto_url) + '" alt=""></span>'
+          : '<span class="catalogo-item__avatar"' + (color ? ' style="background:' + color + '"' : '') + '>' +
+              escapeHtml_(iniciales_(e.nombre)) + '</span>';
+        return '<article class="catalogo-item' + (e.activo ? '' : ' catalogo-item--inactivo') + '" data-row="' + e.row + '">' +
+          avatar +
+          '<div class="catalogo-item__cuerpo">' +
+            '<div class="catalogo-item__titulo">' + escapeHtml_(e.nombre) + pillActivo_(e.activo) + '</div>' +
+            '<div class="catalogo-item__meta">Orden ' + e.orden + (e.color ? ' · ' + escapeHtml_(e.color) : '') + '</div>' +
+          '</div>' +
+          '<div class="catalogo-item__acciones">' +
+            '<button type="button" class="btn btn-secundario" data-accion="editar">Editar</button>' +
+            '<button type="button" class="btn btn-texto" data-accion="activar">' + (e.activo ? 'Desactivar' : 'Activar') + '</button>' +
+          '</div>' +
+        '</article>';
+      }).join('');
+
+      conectarAccionesCatalogo_(cont, 'especialista', c.especialistas, abrirEditorEspecialista_);
+    }
+
+    function renderHorarios_() {
+      var c = estado.catalogos;
+      var cont = document.getElementById('listaHorarios');
+      setTexto_('contadorHorarios', c.horarios.length);
+
+      if (!c.horarios.length) {
+        cont.innerHTML = emptyState_(
+          'Sin horarios cargados',
+          'Cargá los tramos semanales de cada especialista con el botón "Nuevo horario".',
+          ICONO_RELOJ
+        );
+        return;
+      }
+
+      cont.innerHTML = c.horarios.map(function (h) {
+        var meta = h.especialista + ' · ' + h.dia_semana + ' · ' + h.hora_inicio + ' – ' + h.hora_fin;
+        return '<article class="catalogo-item' + (h.activo ? '' : ' catalogo-item--inactivo') + '" data-row="' + h.row + '">' +
+          '<div class="catalogo-item__cuerpo">' +
+            '<div class="catalogo-item__titulo">' + escapeHtml_(h.especialista) + pillActivo_(h.activo) + '</div>' +
+            '<div class="catalogo-item__meta">' + escapeHtml_(meta) + '</div>' +
+          '</div>' +
+          '<div class="catalogo-item__acciones">' +
+            '<button type="button" class="btn btn-secundario" data-accion="editar">Editar</button>' +
+            '<button type="button" class="btn btn-texto" data-accion="activar">' + (h.activo ? 'Desactivar' : 'Activar') + '</button>' +
+            '<button type="button" class="btn btn-peligro" data-accion="eliminar">Eliminar</button>' +
+          '</div>' +
+        '</article>';
+      }).join('');
+
+      conectarAccionesCatalogo_(cont, 'horario', c.horarios, abrirEditorHorario_);
+    }
+
+    function renderBloqueos_() {
+      var c = estado.catalogos;
+      var cont = document.getElementById('listaBloqueos');
+      setTexto_('contadorBloqueos', c.bloqueos.length);
+
+      if (!c.bloqueos.length) {
+        cont.innerHTML = emptyState_(
+          'Sin bloqueos cargados',
+          'Usalos para vacaciones, feriados propios o pausas puntuales. Se restan de la disponibilidad.',
+          ICONO_RELOJ
+        );
+        return;
+      }
+
+      cont.innerHTML = c.bloqueos.map(function (b) {
+        var rango = b.fecha_inicio === b.fecha_fin
+          ? (b.fecha_inicioBonita || b.fecha_inicio)
+          : ((b.fecha_inicioBonita || b.fecha_inicio) + ' → ' + (b.fecha_finBonita || b.fecha_fin));
+        var horario = b.todo_el_dia
+          ? '<span class="pill pill--cerrado">Todo el día</span>'
+          : '<span class="pill pill--off">' + escapeHtml_(b.hora_inicio + ' – ' + b.hora_fin) + '</span>';
+        var alcance = b.especialista_id === 'TODOS' ? 'Todo el negocio' : b.especialista;
+        return '<article class="catalogo-item" data-row="' + b.row + '">' +
+          '<div class="catalogo-item__cuerpo">' +
+            '<div class="catalogo-item__titulo">' + escapeHtml_(rango) + horario + '</div>' +
+            '<div class="catalogo-item__meta">' + escapeHtml_(alcance) + '</div>' +
+          '</div>' +
+          '<div class="catalogo-item__acciones">' +
+            '<button type="button" class="btn btn-secundario" data-accion="editar">Editar</button>' +
+            '<button type="button" class="btn btn-peligro" data-accion="eliminar">Eliminar</button>' +
+          '</div>' +
+        '</article>';
+      }).join('');
+
+      conectarAccionesCatalogo_(cont, 'bloqueo', c.bloqueos, abrirEditorBloqueo_);
+    }
+
+    function renderDiasEspeciales_() {
+      var c = estado.catalogos;
+      var cont = document.getElementById('listaDias');
+      setTexto_('contadorDias', c.dias.length);
+
+      if (!c.dias.length) {
+        cont.innerHTML = emptyState_(
+          'Sin días especiales',
+          'Usalos para abrir un domingo puntual o cerrar un feriado sin tocar el horario semanal.',
+          ICONO_ESTRELLA
+        );
+        return;
+      }
+
+      cont.innerHTML = c.dias.map(function (d) {
+        var estadoDia = d.abierto
+          ? '<span class="pill pill--ok">Abierto ' + escapeHtml_(d.hora_inicio) + ' – ' + escapeHtml_(d.hora_fin) + '</span>'
+          : '<span class="pill pill--cerrado">Cerrado</span>';
+        var alcance = d.especialista_id === 'TODOS' ? 'Todo el negocio' : d.especialista;
+        return '<article class="catalogo-item' + (d.activo ? '' : ' catalogo-item--inactivo') + '" data-row="' + d.row + '">' +
+          '<div class="catalogo-item__cuerpo">' +
+            '<div class="catalogo-item__titulo">' + escapeHtml_(d.fechaBonita || d.fechaISO) + estadoDia + pillActivo_(d.activo) + '</div>' +
+            '<div class="catalogo-item__meta">' + escapeHtml_(alcance) + '</div>' +
+            (d.notas ? '<div class="catalogo-item__notas">' + escapeHtml_(d.notas) + '</div>' : '') +
+          '</div>' +
+          '<div class="catalogo-item__acciones">' +
+            '<button type="button" class="btn btn-secundario" data-accion="editar">Editar</button>' +
+            '<button type="button" class="btn btn-texto" data-accion="activar">' + (d.activo ? 'Desactivar' : 'Activar') + '</button>' +
+            '<button type="button" class="btn btn-peligro" data-accion="eliminar">Eliminar</button>' +
+          '</div>' +
+        '</article>';
+      }).join('');
+
+      conectarAccionesCatalogo_(cont, 'dia', c.dias, abrirEditorDia_);
+    }
+
+    function mostrarEditor_(cont, idFoco) {
+      cont.classList.remove('oculto');
+      cont.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      var el = document.getElementById(idFoco);
+      if (el) {
+        try { el.focus({ preventScroll: true }); } catch (e) { el.focus(); }
+      }
+    }
+
+    function cerrarEditor_(id) {
+      var cont = document.getElementById(id);
+      if (!cont) return;
+      cont.classList.add('oculto');
+      cont.innerHTML = '';
+    }
+
+    function enviarCatalogo_(ejecutar, errorId, btn, alOk) {
+      var errorEl = document.getElementById(errorId);
+      if (errorEl) errorEl.textContent = '';
+
+      var textoOriginal = '';
+      if (btn) {
+        textoOriginal = btn.textContent;
+        btn.disabled = true;
+        btn.innerHTML = '<span class="cargando"></span>';
+      }
+
+      function restaurar() {
+        if (!btn) return;
+        btn.disabled = false;
+        btn.textContent = textoOriginal;
+      }
+
+      ejecutar(google.script.run
+        .withSuccessHandler(function (res) {
+          if (!res.ok) {
+            restaurar();
+            if (errorEl) errorEl.textContent = res.error || 'No se pudo guardar.';
+            return;
+          }
+          if (alOk) alOk();
+          refrescarCatalogos_();
+        })
+        .withFailureHandler(function (err) {
+          restaurar();
+          if (errorEl) errorEl.textContent = 'Error: ' + err.message;
+        }));
+    }
+
+    function cambiarActivoCatalogo_(tipo, row, activo, btn) {
+      var textoOriginal = btn.textContent;
+      btn.disabled = true;
+      btn.innerHTML = '<span class="cargando"></span>';
+
+      function restaurar() {
+        btn.disabled = false;
+        btn.textContent = textoOriginal;
+      }
+
+      google.script.run
+        .withSuccessHandler(function (res) {
+          if (!res.ok) {
+            restaurar();
+            alert(res.error || 'No se pudo actualizar.');
+            return;
+          }
+          refrescarCatalogos_();
+        })
+        .withFailureHandler(function (err) {
+          restaurar();
+          alert('Error: ' + err.message);
+        })
+        .cambiarActivoCatalogoAdmin(estado.token, tipo, row, activo);
+    }
+
+    function eliminarCatalogo_(tipo, row, btn) {
+      btn.disabled = true;
+      btn.innerHTML = '<span class="cargando"></span>';
+
+      google.script.run
+        .withSuccessHandler(function (res) {
+          if (!res.ok) {
+            btn.disabled = false;
+            btn.textContent = 'Eliminar';
+            alert(res.error || 'No se pudo eliminar.');
+            return;
+          }
+          refrescarCatalogos_();
+        })
+        .withFailureHandler(function (err) {
+          btn.disabled = false;
+          btn.textContent = 'Eliminar';
+          alert('Error: ' + err.message);
+        })
+        .eliminarCatalogoAdmin(estado.token, tipo, row);
+    }
+
+    // ---------- Editor: servicio ----------
+
+    function abrirEditorServicio_(servicio) {
+      var cont = document.getElementById('editorServicio');
+      var esNuevo = !servicio;
+
+      cont.innerHTML =
+        '<h3>' + (esNuevo ? 'Nuevo servicio' : 'Editar servicio') + '</h3>' +
+        '<div class="editor-grid">' +
+          '<div class="campo"><label for="servNombre">Nombre</label>' +
+            '<input type="text" id="servNombre" maxlength="80" placeholder="Ej: Manicura clásica"></div>' +
+          '<div class="campo"><label for="servDuracion">Duración (minutos)</label>' +
+            '<input type="number" id="servDuracion" min="5" max="480" step="5" value="30"></div>' +
+          '<div class="campo"><label for="servPrecio">Precio</label>' +
+            '<input type="number" id="servPrecio" min="0" step="0.5" value="0"></div>' +
+          '<div class="campo"><label for="servEspecialista">' + ETIQUETA_ESPECIALISTA + '</label>' +
+            '<select id="servEspecialista">' + opcionesEspecialistas_('TODOS', true) + '</select></div>' +
+          '<div class="campo campo--ancho"><label for="servDescripcion">Descripción (opcional)</label>' +
+            '<textarea id="servDescripcion" maxlength="300"></textarea></div>' +
+        '</div>' +
+        '<label class="check-campo"><input type="checkbox" id="servActivo" checked> Activo en el sitio público</label>' +
+        '<p class="editor-error" id="servError" role="alert"></p>' +
+        '<div class="editor-acciones">' +
+          '<button type="button" class="btn btn-primario" id="servGuardar">Guardar</button>' +
+          '<button type="button" class="btn btn-secundario" id="servCancelar">Cancelar</button>' +
+        '</div>';
+
+      if (!esNuevo) {
+        document.getElementById('servNombre').value = servicio.nombre;
+        document.getElementById('servDuracion').value = servicio.duracion_minutos;
+        document.getElementById('servPrecio').value = servicio.precio;
+        document.getElementById('servEspecialista').value = servicio.especialista_id;
+        document.getElementById('servDescripcion').value = servicio.descripcion || '';
+        document.getElementById('servActivo').checked = servicio.activo;
+      }
+
+      document.getElementById('servCancelar').onclick = function () { cerrarEditor_('editorServicio'); };
+      document.getElementById('servGuardar').onclick = function () {
+        var btn = this;
+        enviarCatalogo_(function (runner) {
+          runner.guardarServicioAdmin(estado.token, {
+            row: esNuevo ? 0 : servicio.row,
+            id: esNuevo ? 0 : servicio.id,
+            nombre: document.getElementById('servNombre').value,
+            duracion_minutos: document.getElementById('servDuracion').value,
+            precio: document.getElementById('servPrecio').value,
+            especialista_id: document.getElementById('servEspecialista').value,
+            descripcion: document.getElementById('servDescripcion').value,
+            activo: document.getElementById('servActivo').checked
+          });
+        }, 'servError', btn, function () { cerrarEditor_('editorServicio'); });
+      };
+
+      mostrarEditor_(cont, 'servNombre');
+    }
+
+    // ---------- Editor: especialista ----------
+
+    function abrirEditorEspecialista_(especialista) {
+      var cont = document.getElementById('editorEspecialista');
+      var esNuevo = !especialista;
+
+      cont.innerHTML =
+        '<h3>' + (esNuevo ? 'Nuevo especialista' : 'Editar especialista') + '</h3>' +
+        '<div class="editor-grid">' +
+          '<div class="campo"><label for="espNombre">Nombre</label>' +
+            '<input type="text" id="espNombre" maxlength="80" placeholder="Ej: Camila Rojas"></div>' +
+          '<div class="campo"><label for="espOrden">Orden de atención</label>' +
+            '<input type="number" id="espOrden" min="0" step="1" value="0"></div>' +
+          '<div class="campo"><label for="espColor">Color de agenda</label>' +
+            '<input type="color" id="espColor" value="#4A1F3D"></div>' +
+          '<div class="campo"><label for="espFoto">Foto (URL, opcional)</label>' +
+            '<input type="url" id="espFoto" placeholder="https://…"></div>' +
+        '</div>' +
+        '<label class="check-campo"><input type="checkbox" id="espActivo" checked> Activo en el sitio público</label>' +
+        '<p class="editor-error" id="espError" role="alert"></p>' +
+        '<div class="editor-acciones">' +
+          '<button type="button" class="btn btn-primario" id="espGuardar">Guardar</button>' +
+          '<button type="button" class="btn btn-secundario" id="espCancelar">Cancelar</button>' +
+        '</div>';
+
+      if (!esNuevo) {
+        document.getElementById('espNombre').value = especialista.nombre;
+        document.getElementById('espOrden').value = especialista.orden;
+        document.getElementById('espColor').value = /^#[0-9a-fA-F]{6}$/.test(especialista.color || '')
+          ? especialista.color : '#4A1F3D';
+        document.getElementById('espFoto').value = especialista.foto_url || '';
+        document.getElementById('espActivo').checked = especialista.activo;
+      }
+
+      document.getElementById('espCancelar').onclick = function () { cerrarEditor_('editorEspecialista'); };
+      document.getElementById('espGuardar').onclick = function () {
+        var btn = this;
+        enviarCatalogo_(function (runner) {
+          runner.guardarEspecialistaAdmin(estado.token, {
+            row: esNuevo ? 0 : especialista.row,
+            id: esNuevo ? 0 : especialista.id,
+            nombre: document.getElementById('espNombre').value,
+            orden: document.getElementById('espOrden').value,
+            color: document.getElementById('espColor').value,
+            foto_url: document.getElementById('espFoto').value,
+            activo: document.getElementById('espActivo').checked
+          });
+        }, 'espError', btn, function () { cerrarEditor_('editorEspecialista'); });
+      };
+
+      mostrarEditor_(cont, 'espNombre');
+    }
+
+    // ---------- Editor: horario ----------
+
+    function abrirEditorHorario_(horario) {
+      var c = estado.catalogos;
+      if (!c.especialistas.length) {
+        alert('Primero creá un especialista para poder cargarle horarios.');
+        return;
+      }
+
+      var cont = document.getElementById('editorHorario');
+      var esNuevo = !horario;
+
+      cont.innerHTML =
+        '<h3>' + (esNuevo ? 'Nuevo horario' : 'Editar horario') + '</h3>' +
+        '<div class="editor-grid editor-grid--3">' +
+          '<div class="campo"><label for="horEspecialista">' + ETIQUETA_ESPECIALISTA + '</label>' +
+            '<select id="horEspecialista">' + opcionesEspecialistas_('', false) + '</select></div>' +
+          '<div class="campo"><label for="horDia">Día</label>' +
+            '<select id="horDia">' + DIAS_SEMANA.map(function (d) {
+              return '<option value="' + d + '">' + d + '</option>';
+            }).join('') + '</select></div>' +
+          '<div class="campo"><label for="horInicio">Desde</label>' +
+            '<input type="time" id="horInicio" value="09:00"></div>' +
+          '<div class="campo"><label for="horFin">Hasta</label>' +
+            '<input type="time" id="horFin" value="13:00"></div>' +
+        '</div>' +
+        '<label class="check-campo"><input type="checkbox" id="horActivo" checked> Horario activo</label>' +
+        '<p class="editor-error" id="horError" role="alert"></p>' +
+        '<div class="editor-acciones">' +
+          '<button type="button" class="btn btn-primario" id="horGuardar">Guardar</button>' +
+          '<button type="button" class="btn btn-secundario" id="horCancelar">Cancelar</button>' +
+        '</div>';
+
+      if (!esNuevo) {
+        document.getElementById('horEspecialista').value = horario.especialista_id;
+        document.getElementById('horDia').value = horario.dia_semana;
+        document.getElementById('horInicio').value = horario.hora_inicio;
+        document.getElementById('horFin').value = horario.hora_fin;
+        document.getElementById('horActivo').checked = horario.activo;
+      }
+
+      document.getElementById('horCancelar').onclick = function () { cerrarEditor_('editorHorario'); };
+      document.getElementById('horGuardar').onclick = function () {
+        var btn = this;
+        enviarCatalogo_(function (runner) {
+          runner.guardarHorarioAdmin(estado.token, {
+            row: esNuevo ? 0 : horario.row,
+            especialista_id: document.getElementById('horEspecialista').value,
+            dia_semana: document.getElementById('horDia').value,
+            hora_inicio: document.getElementById('horInicio').value,
+            hora_fin: document.getElementById('horFin').value,
+            activo: document.getElementById('horActivo').checked
+          });
+        }, 'horError', btn, function () { cerrarEditor_('editorHorario'); });
+      };
+
+      mostrarEditor_(cont, 'horEspecialista');
+    }
+
+    // ---------- Editor: bloqueo ----------
+
+    function abrirEditorBloqueo_(bloqueo) {
+      var cont = document.getElementById('editorBloqueo');
+      var esNuevo = !bloqueo;
+      var hoy = hoyISO_();
+
+      cont.innerHTML =
+        '<h3>' + (esNuevo ? 'Nuevo bloqueo' : 'Editar bloqueo') + '</h3>' +
+        '<div class="editor-grid editor-grid--3">' +
+          '<div class="campo"><label for="blqEspecialista">' + ETIQUETA_ESPECIALISTA + '</label>' +
+            '<select id="blqEspecialista">' + opcionesEspecialistas_('TODOS', true) + '</select></div>' +
+          campoFechaHtml_('blqDesde', 'Desde', hoy) +
+          campoFechaHtml_('blqHasta', 'Hasta', hoy) +
+          '<div class="campo"><label for="blqInicio">Hora desde</label>' +
+            '<input type="time" id="blqInicio" value="12:00"></div>' +
+          '<div class="campo"><label for="blqFin">Hora hasta</label>' +
+            '<input type="time" id="blqFin" value="13:00"></div>' +
+        '</div>' +
+        '<label class="check-campo"><input type="checkbox" id="blqTodoDia" checked> Bloquear el día completo</label>' +
+        '<p class="editor-error" id="blqError" role="alert"></p>' +
+        '<div class="editor-acciones">' +
+          '<button type="button" class="btn btn-primario" id="blqGuardar">Guardar</button>' +
+          '<button type="button" class="btn btn-secundario" id="blqCancelar">Cancelar</button>' +
+        '</div>';
+
+      inicializarCamposFecha_(cont);
+
+      var todoElDiaEl = document.getElementById('blqTodoDia');
+      var inicioEl = document.getElementById('blqInicio');
+      var finEl = document.getElementById('blqFin');
+
+      function sincronizarHoras_() {
+        var todo = todoElDiaEl.checked;
+        inicioEl.disabled = todo;
+        finEl.disabled = todo;
+      }
+
+      if (!esNuevo) {
+        document.getElementById('blqEspecialista').value = bloqueo.especialista_id;
+        setFechaISO_('blqDesde', bloqueo.fecha_inicio);
+        setFechaISO_('blqHasta', bloqueo.fecha_fin);
+        todoElDiaEl.checked = bloqueo.todo_el_dia;
+        if (!bloqueo.todo_el_dia) {
+          inicioEl.value = bloqueo.hora_inicio || '12:00';
+          finEl.value = bloqueo.hora_fin || '13:00';
+        }
+      }
+
+      todoElDiaEl.onchange = sincronizarHoras_;
+      sincronizarHoras_();
+
+      document.getElementById('blqCancelar').onclick = function () { cerrarEditor_('editorBloqueo'); };
+      document.getElementById('blqGuardar').onclick = function () {
+        var btn = this;
+        var errorEl = document.getElementById('blqError');
+        errorEl.textContent = '';
+        var desdeISO = getFechaISO_('blqDesde');
+        var hastaISO = getFechaISO_('blqHasta');
+        if (!desdeISO || !hastaISO) {
+          errorEl.textContent = 'Ingresá fechas válidas en formato dd/mm/aaaa.';
+          return;
+        }
+        if (hastaISO < desdeISO) {
+          errorEl.textContent = 'La fecha final no puede ser anterior a la inicial.';
+          return;
+        }
+        enviarCatalogo_(function (runner) {
+          runner.guardarBloqueoAdmin(estado.token, {
+            row: esNuevo ? 0 : bloqueo.row,
+            especialista_id: document.getElementById('blqEspecialista').value,
+            fecha_inicio: desdeISO,
+            fecha_fin: hastaISO,
+            todo_el_dia: todoElDiaEl.checked,
+            hora_inicio: todoElDiaEl.checked ? '' : inicioEl.value,
+            hora_fin: todoElDiaEl.checked ? '' : finEl.value
+          });
+        }, 'blqError', btn, function () { cerrarEditor_('editorBloqueo'); });
+      };
+
+      mostrarEditor_(cont, 'blqEspecialista');
+    }
+
+    // ---------- Editor: día especial ----------
+
+    function abrirEditorDia_(dia) {
+      var cont = document.getElementById('editorDia');
+      var esNuevo = !dia;
+
+      cont.innerHTML =
+        '<h3>' + (esNuevo ? 'Nuevo día especial' : 'Editar día especial') + '</h3>' +
+        '<div class="editor-grid">' +
+          campoFechaHtml_('diaFecha', 'Fecha', '') +
+          '<div class="campo"><label for="diaEspecialista">Alcance</label>' +
+            '<select id="diaEspecialista">' + opcionesEspecialistas_('TODOS', true) + '</select></div>' +
+          '<div class="campo"><label for="diaInicio">Apertura</label>' +
+            '<input type="time" id="diaInicio" value="10:00"></div>' +
+          '<div class="campo"><label for="diaFin">Cierre</label>' +
+            '<input type="time" id="diaFin" value="13:00"></div>' +
+          '<div class="campo campo--ancho"><label for="diaNotas">Notas (opcional)</label>' +
+            '<textarea id="diaNotas" maxlength="200" placeholder="Ej: domingo especial de aniversario"></textarea></div>' +
+        '</div>' +
+        '<label class="check-campo"><input type="checkbox" id="diaCerrado"> Cerrado todo el día</label>' +
+        '<label class="check-campo"><input type="checkbox" id="diaActivo" checked> Regla activa</label>' +
+        '<p class="editor-error" id="diaError" role="alert"></p>' +
+        '<div class="editor-acciones">' +
+          '<button type="button" class="btn btn-primario" id="diaGuardar">Guardar</button>' +
+          '<button type="button" class="btn btn-secundario" id="diaCancelar">Cancelar</button>' +
+        '</div>';
+
+      inicializarCamposFecha_(cont);
+
+      var cerradoEl = document.getElementById('diaCerrado');
+      var inicioEl = document.getElementById('diaInicio');
+      var finEl = document.getElementById('diaFin');
+
+      function sincronizarHoras_() {
+        var cerrado = cerradoEl.checked;
+        inicioEl.disabled = cerrado;
+        finEl.disabled = cerrado;
+      }
+
+      if (!esNuevo) {
+        setFechaISO_('diaFecha', dia.fechaISO);
+        document.getElementById('diaEspecialista').value = dia.especialista_id;
+        cerradoEl.checked = !dia.abierto;
+        if (dia.abierto) {
+          inicioEl.value = dia.hora_inicio || '10:00';
+          finEl.value = dia.hora_fin || '13:00';
+        }
+        document.getElementById('diaNotas').value = dia.notas || '';
+        document.getElementById('diaActivo').checked = dia.activo;
+      }
+
+      cerradoEl.onchange = sincronizarHoras_;
+      sincronizarHoras_();
+
+      document.getElementById('diaCancelar').onclick = function () { cerrarEditor_('editorDia'); };
+      document.getElementById('diaGuardar').onclick = function () {
+        var btn = this;
+        var errorEl = document.getElementById('diaError');
+        errorEl.textContent = '';
+        var fechaISO = getFechaISO_('diaFecha');
+        if (!fechaISO) {
+          errorEl.textContent = 'Ingresá una fecha válida en formato dd/mm/aaaa.';
+          return;
+        }
+        enviarCatalogo_(function (runner) {
+          runner.guardarDiaEspecialAdmin(estado.token, {
+            row: esNuevo ? 0 : dia.row,
+            id: esNuevo ? 0 : dia.id,
+            fecha: fechaISO,
+            abierto: !cerradoEl.checked,
+            hora_inicio: cerradoEl.checked ? '' : inicioEl.value,
+            hora_fin: cerradoEl.checked ? '' : finEl.value,
+            especialista_id: document.getElementById('diaEspecialista').value,
+            notas: document.getElementById('diaNotas').value,
+            activo: document.getElementById('diaActivo').checked
+          });
+        }, 'diaError', btn, function () { cerrarEditor_('editorDia'); });
+      };
+
+      mostrarEditor_(cont, 'diaFecha');
+    }
+
+</script>

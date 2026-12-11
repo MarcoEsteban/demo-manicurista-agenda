@@ -1,0 +1,280 @@
+<script>
+  /* ==========================================================================
+     VISTA REPORTES — reportes por período y dashboard.
+     Separado de Admin.html según DESIGN.md. Alcance global a propósito:
+     Apps Script concatena los includes en la misma página.
+     ========================================================================== */
+    // ------------------------------------------------------------------
+    // REPORTES
+    // ------------------------------------------------------------------
+
+
+
+    function prepararReportes_() {
+      if (!estado.reporteRango) {
+        var hoy = hoyISO_();
+        estado.reporteRango = { desde: hoy.slice(0, 8) + '01', hasta: hoy };
+      }
+
+      var desdeEl = document.getElementById('repDesde');
+      var hastaEl = document.getElementById('repHasta');
+      if (desdeEl) setFechaISO_('repDesde', estado.reporteRango.desde);
+      if (hastaEl) setFechaISO_('repHasta', estado.reporteRango.hasta);
+
+      cargarReporte_();
+    }
+
+    function presetReporte_(tipo) {
+      var hoy = hoyISO_();
+      var partes = hoy.split('-').map(Number);
+      var anio = partes[0];
+      var mes = partes[1];
+      var desde;
+      var hasta;
+
+      if (tipo === 'mes-anterior') {
+        mes -= 1;
+        if (mes === 0) { mes = 12; anio -= 1; }
+        var ultimo = new Date(anio, mes, 0).getDate();
+        desde = ymd_(anio, mes, 1);
+        hasta = ymd_(anio, mes, ultimo);
+      } else {
+        desde = ymd_(anio, mes, 1);
+        hasta = hoy;
+      }
+
+      estado.reporteRango = { desde: desde, hasta: hasta };
+      setFechaISO_('repDesde', desde);
+      setFechaISO_('repHasta', hasta);
+      cargarReporte_();
+    }
+
+    function aplicarRangoReporte_() {
+      var desde = getFechaISO_('repDesde');
+      var hasta = getFechaISO_('repHasta');
+      if (!desde || !hasta) {
+        alert('Ingresá las dos fechas del período en formato dd/mm/aaaa.');
+        return;
+      }
+      if (hasta < desde) {
+        alert('La fecha final no puede ser anterior a la inicial.');
+        return;
+      }
+      estado.reporteRango = { desde: desde, hasta: hasta };
+      cargarReporte_();
+    }
+
+    function cargarReporte_() {
+      var rango = estado.reporteRango;
+      estado.reporteCargando = true;
+      estado.reporteError = '';
+      renderReporte_();
+
+      google.script.run
+        .withSuccessHandler(function (res) {
+          estado.reporteCargando = false;
+          if (!res.ok) {
+            estado.reporteError = res.error || 'No se pudo cargar el reporte.';
+          } else {
+            estado.reporte = res;
+            if (res.moneda) estado.moneda = res.moneda;
+          }
+          renderReporte_();
+        })
+        .withFailureHandler(function (err) {
+          estado.reporteCargando = false;
+          estado.reporteError = 'Error: ' + err.message;
+          renderReporte_();
+        })
+        .getReportesAdmin(estado.token, rango.desde, rango.hasta);
+    }
+
+    function kpiReporte_(etiqueta, valor, pie) {
+      return '<div class="reporte-kpi">' +
+        '<div class="reporte-kpi__label">' + escapeHtml_(etiqueta) + '</div>' +
+        '<div class="reporte-kpi__valor">' + escapeHtml_(valor) + '</div>' +
+        '<div class="reporte-kpi__pie">' + escapeHtml_(pie) + '</div>' +
+      '</div>';
+    }
+
+    function renderReporte_() {
+      var cont = document.getElementById('reporteContenido');
+      if (!cont) return;
+
+      if (estado.reporteCargando) {
+        cont.innerHTML = '<div class="catalogo-cargando"><span class="cargando"></span> Calculando reporte…</div>';
+        return;
+      }
+
+      if (estado.reporteError) {
+        cont.innerHTML = emptyState_(
+          'No se pudo cargar el reporte',
+          escapeHtml_(estado.reporteError),
+          ICONO_ALERTA
+        );
+        return;
+      }
+
+      var rep = estado.reporte;
+      if (!rep) return;
+
+      var r = rep.resumen;
+      var dinero = function (n) { return formatearPrecio_(n, rep.moneda || estado.moneda); };
+
+      var kpis =
+        kpiReporte_('Ingresos', dinero(r.ingresos), r.turnosAtendidos + ' turnos cobrados') +
+        kpiReporte_('Ticket promedio', dinero(r.ticketPromedio), 'Por turno confirmado o completado') +
+        kpiReporte_('Ocupación', r.ocupacion + '%', 'Sobre la capacidad estimada') +
+        kpiReporte_('Pendientes', String(r.pendientes), r.beneficios + ' beneficios · ' + r.canceladas + ' canceladas');
+
+      var filasEsp = rep.porEspecialista.length
+        ? rep.porEspecialista.map(function (e) {
+            return '<tr><td>' + escapeHtml_(e.nombre) + '</td><td>' + e.turnos + '</td><td>' +
+              e.ocupacion + '%</td><td>' + escapeHtml_(dinero(e.ingresos)) + '</td></tr>';
+          }).join('')
+        : '<tr><td colspan="4"><div class="reporte-vacio">Sin actividad en el período.</div></td></tr>';
+
+      var filasServicio = rep.porServicio.length
+        ? rep.porServicio.map(function (s) {
+            return '<tr><td>' + escapeHtml_(s.nombre) + '</td><td>' + s.turnos + '</td><td>' +
+              escapeHtml_(dinero(s.ingresos)) + '</td></tr>';
+          }).join('')
+        : '<tr><td colspan="3"><div class="reporte-vacio">Sin turnos cobrados.</div></td></tr>';
+
+      var maxTurnos = 0;
+      rep.porDia.forEach(function (d) { if (d.turnos > maxTurnos) maxTurnos = d.turnos; });
+
+      var barras = rep.porDia.map(function (d) {
+        var alto = maxTurnos ? Math.max(2, Math.round(d.turnos / maxTurnos * 100)) : 2;
+        return '<div class="reporte-barras__item" title="' +
+          escapeAttr_(fechaISOaTexto_(d.fechaISO) + ' · ' + d.turnos + ' turnos · ' + dinero(d.ingresos)) + '">' +
+          '<div class="reporte-barras__barra" style="height:' + alto + '%"></div></div>';
+      }).join('');
+
+      cont.innerHTML =
+        '<div class="reporte-kpis">' + kpis + '</div>' +
+        '<div class="reporte-grid">' +
+          '<div class="reporte-panel">' +
+            '<h3>Por especialista</h3>' +
+            '<table class="reporte-tabla">' +
+              '<thead><tr><th>' + ETIQUETA_ESPECIALISTA + '</th><th>Turnos</th><th>Ocupación</th><th>Ingresos</th></tr></thead>' +
+              '<tbody>' + filasEsp + '</tbody>' +
+            '</table>' +
+          '</div>' +
+          '<div class="reporte-panel">' +
+            '<h3>Servicios más pedidos</h3>' +
+            '<table class="reporte-tabla">' +
+              '<thead><tr><th>Servicio</th><th>Turnos</th><th>Ingresos</th></tr></thead>' +
+              '<tbody>' + filasServicio + '</tbody>' +
+            '</table>' +
+          '</div>' +
+        '</div>' +
+        '<div class="reporte-panel">' +
+          '<h3>Actividad por día</h3>' +
+          '<div class="reporte-barras">' + barras + '</div>' +
+          '<p class="reporte-nota">' + escapeHtml_(fechaISOaTexto_(rep.desde) + ' a ' + fechaISOaTexto_(rep.hasta)) +
+          ' · Ocupación estimada con turnos de ' + rep.duracionBase + ' min sobre el horario cargado.</p>' +
+        '</div>';
+    }
+
+    // ------------------------------------------------------------------
+    // DASHBOARD
+    // ------------------------------------------------------------------
+
+    function cargarDashboard_(forzar) {
+      if (estado.dashboardCargando) return;
+      if (estado.dashboard && !forzar) {
+        renderDashboard_();
+        return;
+      }
+
+      estado.dashboardCargando = true;
+      estado.dashboardError = '';
+      renderDashboard_();
+
+      google.script.run
+        .withSuccessHandler(function (res) {
+          estado.dashboardCargando = false;
+          if (!res.ok) estado.dashboardError = res.error || 'No se pudo cargar el dashboard.';
+          else estado.dashboard = res;
+          renderDashboard_();
+        })
+        .withFailureHandler(function (err) {
+          estado.dashboardCargando = false;
+          estado.dashboardError = 'Error: ' + err.message;
+          renderDashboard_();
+        })
+        .getDashboardAdmin(estado.token);
+    }
+
+    function pieRangoDashboard_(bloque) {
+      return bloque.turnos + (bloque.turnos === 1 ? ' turno' : ' turnos') +
+        ' · ' + fechaISOaTexto_(bloque.desde) + ' al ' + fechaISOaTexto_(bloque.hasta);
+    }
+
+    function renderDashboard_() {
+      var cont = document.getElementById('dashboardContenido');
+      if (!cont) return;
+
+      if (estado.dashboardCargando) {
+        cont.innerHTML = '<div class="catalogo-cargando"><span class="cargando"></span> Calculando ingresos…</div>';
+        return;
+      }
+
+      if (estado.dashboardError) {
+        cont.innerHTML = emptyState_(
+          'No se pudo cargar el dashboard',
+          escapeHtml_(estado.dashboardError),
+          ICONO_ALERTA
+        );
+        return;
+      }
+
+      var d = estado.dashboard;
+      if (!d) return;
+
+      var dinero = function (n) { return formatearPrecio_(n, d.moneda || estado.moneda); };
+
+      var kpis =
+        kpiReporte_('Hoy', dinero(d.hoy.ingresos), d.hoy.turnos + (d.hoy.turnos === 1 ? ' turno cobrado' : ' turnos cobrados')) +
+        kpiReporte_('Esta semana', dinero(d.semana.ingresos), pieRangoDashboard_(d.semana)) +
+        kpiReporte_('Este mes', dinero(d.mes.ingresos), pieRangoDashboard_(d.mes));
+
+      var filasEsp = d.especialistas.length
+        ? d.especialistas.map(function (e) {
+            return '<tr><td>' + escapeHtml_(e.nombre) + '</td><td>' + e.turnos + '</td><td>' +
+              escapeHtml_(dinero(e.ingresos)) + '</td></tr>';
+          }).join('')
+        : '<tr><td colspan="3"><div class="reporte-vacio">Sin ingresos este mes.</div></td></tr>';
+
+      var filasServicio = d.servicios.length
+        ? d.servicios.map(function (s) {
+            return '<tr><td>' + escapeHtml_(s.nombre) + '</td><td>' + s.turnos + '</td><td>' +
+              escapeHtml_(dinero(s.ingresos)) + '</td></tr>';
+          }).join('')
+        : '<tr><td colspan="3"><div class="reporte-vacio">Sin servicios cobrados este mes.</div></td></tr>';
+
+      cont.innerHTML =
+        '<div class="reporte-kpis">' + kpis + '</div>' +
+        '<div class="reporte-grid">' +
+          '<div class="reporte-panel">' +
+            '<h3>Ingresos por especialista</h3>' +
+            '<table class="reporte-tabla">' +
+              '<thead><tr><th>' + ETIQUETA_ESPECIALISTA + '</th><th>Turnos</th><th>Ingresos</th></tr></thead>' +
+              '<tbody>' + filasEsp + '</tbody>' +
+            '</table>' +
+          '</div>' +
+          '<div class="reporte-panel">' +
+            '<h3>Servicios más realizados</h3>' +
+            '<table class="reporte-tabla">' +
+              '<thead><tr><th>Servicio</th><th>Turnos</th><th>Ingresos</th></tr></thead>' +
+              '<tbody>' + filasServicio + '</tbody>' +
+            '</table>' +
+          '</div>' +
+        '</div>' +
+        '<p class="reporte-nota">' + ETIQUETA_ESPECIALISTA + 's y servicios corresponden al mes en curso (' +
+          escapeHtml_(fechaISOaTexto_(d.mes.desde) + ' al ' + fechaISOaTexto_(d.mes.hasta)) +
+          '). Solo se cuentan reservas confirmadas o completadas.</p>';
+    }
+
+</script>

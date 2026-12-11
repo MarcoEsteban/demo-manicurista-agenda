@@ -1,0 +1,108 @@
+<script>
+  /* ==========================================================================
+     COMPONENTES — modal de confirmación compartido.
+     Separado de Admin.html según DESIGN.md. Alcance global a propósito:
+     Apps Script concatena los includes en la misma página.
+     ========================================================================== */
+    // ------------------------------------------------------------------
+    // MODAL DE CONFIRMACIÓN
+    // ------------------------------------------------------------------
+
+    function inicializarModal_() {
+      var dlg = document.getElementById('modalConfirmacion');
+      if (!dlg) return;
+
+      dlg.querySelectorAll('[data-modal]').forEach(function (btn) {
+        btn.onclick = function () {
+          dlg.returnValue = btn.dataset.modal;
+          dlg.close();
+        };
+      });
+
+      // Clic en el fondo (fuera de la caja) equivale a cancelar.
+      dlg.addEventListener('click', function (e) {
+        if (e.target !== dlg) return;
+        var r = dlg.getBoundingClientRect();
+        var fuera = e.clientX < r.left || e.clientX > r.right ||
+          e.clientY < r.top || e.clientY > r.bottom;
+        if (fuera) {
+          dlg.returnValue = 'cancelar';
+          dlg.close();
+        }
+      });
+    }
+
+    function pedirConfirmacion_(opciones) {
+      var dlg = document.getElementById('modalConfirmacion');
+      if (!dlg || typeof dlg.showModal !== 'function') {
+        return Promise.resolve(window.confirm(opciones.mensaje + '\n\n' + (opciones.detalle || '')));
+      }
+      // Evita el error de showModal() si ya hay un diálogo abierto.
+      if (dlg.open) return Promise.resolve(false);
+
+      setTexto_('modalTitulo', opciones.titulo);
+      setTexto_('modalMensaje', opciones.mensaje);
+
+      var detalle = document.getElementById('modalDetalle');
+      if (detalle) {
+        detalle.textContent = opciones.detalle || '';
+        detalle.classList.toggle('oculto', !opciones.detalle);
+      }
+
+      return new Promise(function (resolver) {
+        function alCerrar() {
+          dlg.removeEventListener('close', alCerrar);
+          resolver(dlg.returnValue === 'confirmar');
+        }
+        dlg.addEventListener('close', alCerrar);
+        dlg.returnValue = 'cancelar';
+        dlg.showModal();
+
+        var btnCancelar = dlg.querySelector('[data-modal="cancelar"]');
+        if (btnCancelar) {
+          try { btnCancelar.focus({ preventScroll: true }); } catch (e) { btnCancelar.focus(); }
+        }
+      });
+    }
+
+    function resumenEliminacion_(tipo, item) {
+      if (tipo === 'horario') {
+        return item.especialista + ' · ' + item.dia_semana + ' · ' +
+          item.hora_inicio + ' – ' + item.hora_fin;
+      }
+      if (tipo === 'bloqueo') {
+        var rango = item.fecha_inicio === item.fecha_fin
+          ? (item.fecha_inicioBonita || item.fecha_inicio)
+          : ((item.fecha_inicioBonita || item.fecha_inicio) + ' → ' +
+             (item.fecha_finBonita || item.fecha_fin));
+        var alcance = item.especialista_id === 'TODOS' ? 'Todo el negocio' : item.especialista;
+        var horario = item.todo_el_dia ? 'Todo el día' : (item.hora_inicio + ' – ' + item.hora_fin);
+        return rango + ' · ' + alcance + ' · ' + horario;
+      }
+      if (tipo === 'dia') {
+        var alcanceDia = item.especialista_id === 'TODOS' ? 'Todo el negocio' : item.especialista;
+        var estadoDia = item.abierto
+          ? 'Abierto ' + item.hora_inicio + ' – ' + item.hora_fin
+          : 'Cerrado';
+        return (item.fechaBonita || item.fechaISO) + ' · ' + alcanceDia + ' · ' + estadoDia;
+      }
+      return '';
+    }
+
+    function pedirConfirmacionEliminar_(tipo, item) {
+      var etiquetas = { horario: 'horario', bloqueo: 'bloqueo', dia: 'día especial' };
+      var titulos = {
+        horario: 'Eliminar horario',
+        bloqueo: 'Eliminar bloqueo',
+        dia: 'Eliminar día especial'
+      };
+      var etiqueta = etiquetas[tipo] || 'registro';
+
+      return pedirConfirmacion_({
+        titulo: titulos[tipo] || 'Eliminar registro',
+        mensaje: '¿Seguro que querés eliminar este ' + etiqueta + '?',
+        detalle: resumenEliminacion_(tipo, item)
+      });
+    }
+
+</script>
