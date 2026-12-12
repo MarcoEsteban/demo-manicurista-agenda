@@ -88,10 +88,14 @@ var CONFIG_DEFAULT = {
   anticipacion_minima_horas: '1',
   dias_max_anticipacion: '60',
   rubro_etiqueta_especialista: 'Manicurista',
+  // Paleta de marca. Fuente única de verdad (DESIGN.md §5): los fallbacks
+  // <?= cfg.x || '…' ?> de Admin.html/Index.html y el :root de EstiloBase
+  // deben ser idénticos a estos valores. El test tests/paleta.test.mjs lo
+  // verifica.
   color_primario: '#4A1F3D',
   color_secundario: '#C9A227',
   color_acento: '#F4D6E4',
-  color_texto: '#FFFFFF',
+  color_texto: '#1A1A1A',
   mensaje_whatsapp_confirmacion: 'Hola {nombre}, tu turno de {servicio} con {especialista} quedó confirmado para el {fecha} a las {hora}. Te esperamos en {negocio}.',
   mensaje_whatsapp_cancelacion: 'Hola {nombre}, tu turno del {fecha} a las {hora} fue cancelado. Si querés reprogramarlo, escribinos.',
   pago_efectivo: 'TRUE',
@@ -198,7 +202,7 @@ function construirManifest_() {
     short_name: cfg.negocio_nombre || 'Agenda',
     start_url: scriptUrl,
     display: 'standalone',
-    background_color: cfg.color_acento || '#E8DCC8',
+    background_color: cfg.color_acento || '#F4D6E4',
     theme_color: cfg.color_primario || '#4A1F3D',
     icons: icono ? [
       { src: 'data:image/png;base64,' + icono, sizes: '512x512', type: 'image/png', purpose: 'any' }

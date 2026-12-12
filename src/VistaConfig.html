@@ -148,7 +148,7 @@
           lienzo.height = Math.max(1, Math.round(img.height * escala));
 
           var ctx = lienzo.getContext('2d');
-          ctx.fillStyle = '#ffffff';
+          ctx.fillStyle = '#FFFFFF'; // canvas: requiere literal
           ctx.fillRect(0, 0, lienzo.width, lienzo.height);
           ctx.drawImage(img, 0, 0, lienzo.width, lienzo.height);
 

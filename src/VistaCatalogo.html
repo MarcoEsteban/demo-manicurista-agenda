@@ -478,7 +478,7 @@
           '<div class="campo"><label for="espOrden">Orden de atención</label>' +
             '<input type="number" id="espOrden" min="0" step="1" value="0"></div>' +
           '<div class="campo"><label for="espColor">Color de agenda</label>' +
-            '<input type="color" id="espColor" value="#4A1F3D"></div>' +
+            '<input type="color" id="espColor" value="' + NEGOCIO_COLOR_PRIMARIO + '"></div>' +
           '<div class="campo"><label for="espFoto">Foto (URL, opcional)</label>' +
             '<input type="url" id="espFoto" placeholder="https://…"></div>' +
         '</div>' +
@@ -493,7 +493,7 @@
         document.getElementById('espNombre').value = especialista.nombre;
         document.getElementById('espOrden').value = especialista.orden;
         document.getElementById('espColor').value = /^#[0-9a-fA-F]{6}$/.test(especialista.color || '')
-          ? especialista.color : '#4A1F3D';
+          ? especialista.color : NEGOCIO_COLOR_PRIMARIO;
         document.getElementById('espFoto').value = especialista.foto_url || '';
         document.getElementById('espActivo').checked = especialista.activo;
       }

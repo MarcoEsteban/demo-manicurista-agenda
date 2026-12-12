@@ -12,23 +12,45 @@
   @import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Inter:wght@400;500;600;700&display=swap');
 
   :root {
+    /* --- Marca (de la config; fallbacks idénticos a CONFIG_DEFAULT) --- */
     --color-primario: #4A1F3D;
+    --color-primario-hondo: color-mix(in srgb, var(--color-primario) 84%, #000);
     --color-secundario: #C9A227;
-    /* El bronce de marca no llega a 4.5:1 sobre blanco. Para texto usamos una
+    /* El dorado de marca no llega a 4.5:1 sobre crema. Para texto usamos una
        versión oscurecida; si el navegador soporta color-mix, se deriva del
        color configurado por el negocio. */
     --color-secundario-texto: #8A6A32;
     --color-secundario-texto: color-mix(in srgb, var(--color-secundario) 78%, #000);
-    --color-acento: #E8DCC8;
+    --color-acento: #F4D6E4;
+
+    /* --- Neutrales --- */
     --color-texto: #1A1A1A;
+    /* Texto principal fijo: el token --color-texto es configurable desde la
+       planilla (color de marca) y puede venir en un valor que haga el cuerpo
+       ilegible. El texto del body usa este fijo. */
+    --color-texto-fijo: #1A1A1A;
+    --color-texto-suave: #6B6B6B;
     --color-fondo: #FBFAF7;
+    --color-fondo-panel: #FFFFFF;
+    --color-fondo-tenue: #F6F3EC;
     --color-borde: #E4DDCF;
     --color-blanco: #FFFFFF;
+
+    /* --- Semánticos --- */
     --color-exito: #2E7D4F;
     --color-alerta: #B3541E;
     --color-peligro: #A13A3A;
-    --sombra-suave: 0 2px 10px rgba(27, 67, 50, 0.08);
-    --sombra-media: 0 8px 24px rgba(27, 67, 50, 0.14);
+    --color-whatsapp: #25D366;
+
+    /* Fondos de badge (derivados de los semánticos con color-mix) */
+    --color-exito-fondo: color-mix(in srgb, var(--color-exito) 14%, var(--color-blanco));
+    --color-alerta-fondo: color-mix(in srgb, var(--color-alerta) 14%, var(--color-blanco));
+    --color-peligro-fondo: color-mix(in srgb, var(--color-peligro) 14%, var(--color-blanco));
+
+    /* Superficie y elevación se derivan del primario (ciruela), no de gris. */
+    --sombra-suave: 0 2px 10px rgba(74, 31, 61, 0.08);
+    --sombra-media: 0 8px 24px rgba(74, 31, 61, 0.14);
+    --sombra-flotante: 0 18px 50px rgba(74, 31, 61, 0.16);
     --radio: 16px;
     --radio-chico: 10px;
   }
@@ -36,7 +58,7 @@
   * { box-sizing: border-box; }
 
   /* Foco visible: quitar el outline sin reemplazo deja la app inoperable con
-     teclado. El bronce oscuro tiene contraste suficiente sobre fondos claros. */
+     teclado. El dorado oscurecido tiene contraste suficiente sobre fondos claros. */
   :focus-visible {
     outline: 3px solid var(--color-secundario-texto);
     outline-offset: 2px;
@@ -45,7 +67,7 @@
   .encabezado :focus-visible,
   .btn-primario:focus-visible,
   .btn-whatsapp:focus-visible {
-    outline-color: #FFFFFF;
+    outline-color: var(--color-blanco);
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -61,7 +83,10 @@
     margin: 0;
     padding: 0;
     background: var(--color-fondo);
-    color: var(--color-texto);
+    /* El texto principal NUNCA viene de la config: un color de marca mal
+       guardado (p. ej. #FFFFFF) dejaría todo el cuerpo ilegible sobre el
+       fondo crema. La config sólo pinta superficies de acento. */
+    color: var(--color-texto-fijo);
     font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
     -webkit-font-smoothing: antialiased;
     -webkit-tap-highlight-color: transparent;
@@ -118,7 +143,7 @@
 
   .btn-primario {
     background: var(--color-primario);
-    color: #fff;
+    color: var(--color-blanco);
   }
 
   .btn-primario:hover { filter: brightness(1.08); }
@@ -129,8 +154,8 @@
   }
 
   .btn-whatsapp {
-    background: #25D366;
-    color: #fff;
+    background: var(--color-whatsapp);
+    color: var(--color-blanco);
   }
 
   .btn-peligro {
@@ -252,7 +277,7 @@
 
   .campo__ayuda {
     margin-top: 5px;
-    color: #6b6b6b;
+    color: var(--color-texto-suave);
     font-size: 12px;
   }
 
@@ -267,17 +292,17 @@
     letter-spacing: .03em;
   }
 
-  .badge-pendiente { background: #FCEFDD; color: var(--color-alerta); }
-  .badge-confirmada { background: #DFF1E6; color: var(--color-exito); }
-  .badge-completada { background: #E4E4E4; color: #555; }
-  .badge-cancelada { background: #F6E1E1; color: var(--color-peligro); }
+  .badge-pendiente { background: var(--color-alerta-fondo); color: var(--color-alerta); }
+  .badge-confirmada { background: var(--color-exito-fondo); color: var(--color-exito); }
+  .badge-completada { background: var(--color-fondo-tenue); color: var(--color-texto-suave); }
+  .badge-cancelada { background: var(--color-peligro-fondo); color: var(--color-peligro); }
 
   /* ---------- Utilidades ---------- */
   .centro { text-align: center; }
   .mt-0 { margin-top: 0; } .mt-8 { margin-top: 8px; } .mt-16 { margin-top: 16px; } .mt-24 { margin-top: 24px; }
   .mb-0 { margin-bottom: 0; }
   .oculto { display: none !important; }
-  .texto-tenue { color: #6b6b6b; font-size: 13px; }
+  .texto-tenue { color: var(--color-texto-suave); font-size: 13px; }
   /* currentColor (no un blanco fijo) para que se vea también en botones
      claros/transparentes como .btn-secundario y .btn-peligro, no solo en
      los de fondo oscuro. */

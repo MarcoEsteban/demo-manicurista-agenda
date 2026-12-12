@@ -8,11 +8,11 @@
   <style>
     :root {
       --color-primario: <?= cfg.color_primario || '#4A1F3D' ?>;
-      --color-secundario: <?= cfg.color_secundario || '#B08947' ?>;
-      --color-acento: <?= cfg.color_acento || '#E8DCC8' ?>;
+      --color-secundario: <?= cfg.color_secundario || '#C9A227' ?>;
+      --color-acento: <?= cfg.color_acento || '#F4D6E4' ?>;
       --color-texto: <?= cfg.color_texto || '#1A1A1A' ?>;
       --admin-sidebar: 268px;
-      --admin-fondo: #F6F3EC;
+      --admin-fondo: var(--color-fondo-tenue);
     }
   </style>
   <?!= include('EstiloApp'); ?>
@@ -462,6 +462,7 @@
   <script>
     var ADMIN_AUTH_MODE = <?!= JSON.stringify(adminAuthMode) ?>;
     var NEGOCIO_NOMBRE = <?!= JSON.stringify(cfg.negocio_nombre || 'Mi negocio') ?>;
+    var NEGOCIO_COLOR_PRIMARIO = <?!= JSON.stringify(cfg.color_primario || '#4A1F3D') ?>;
     var ZONA_HORARIA = <?!= JSON.stringify(cfg.zona_horaria || 'America/La_Paz') ?>;
   </script>
   <?!= include('AppCore'); ?>
