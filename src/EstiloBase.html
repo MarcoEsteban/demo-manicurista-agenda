@@ -65,8 +65,8 @@
   }
 
   .encabezado :focus-visible,
-  .btn-primario:focus-visible,
-  .btn-whatsapp:focus-visible {
+  .btn--primario:focus-visible,
+  .btn--whatsapp:focus-visible {
     outline-color: var(--color-blanco);
   }
 
@@ -141,37 +141,37 @@
 
   .btn:active { transform: scale(.98); }
 
-  .btn-primario {
+  .btn--primario {
     background: var(--color-primario);
     color: var(--color-blanco);
   }
 
-  .btn-primario:hover { filter: brightness(1.08); }
+  .btn--primario:hover { filter: brightness(1.08); }
 
-  .btn-secundario {
+  .btn--secundario {
     background: var(--color-acento);
     color: var(--color-primario);
   }
 
-  .btn-whatsapp {
+  .btn--whatsapp {
     background: var(--color-whatsapp);
     color: var(--color-blanco);
   }
 
-  .btn-peligro {
+  .btn--peligro {
     background: transparent;
     color: var(--color-peligro);
     border: 1.5px solid var(--color-peligro);
   }
 
-  .btn-texto {
+  .btn--texto {
     background: none;
     color: var(--color-primario);
     padding: 8px 4px;
     font-weight: 600;
   }
 
-  .btn-bloque { width: 100%; }
+  .btn--bloque { width: 100%; }
 
   .btn:disabled { opacity: .5; cursor: not-allowed; }
 
@@ -292,10 +292,10 @@
     letter-spacing: .03em;
   }
 
-  .badge-pendiente { background: var(--color-alerta-fondo); color: var(--color-alerta); }
-  .badge-confirmada { background: var(--color-exito-fondo); color: var(--color-exito); }
-  .badge-completada { background: var(--color-fondo-tenue); color: var(--color-texto-suave); }
-  .badge-cancelada { background: var(--color-peligro-fondo); color: var(--color-peligro); }
+  .badge--pendiente { background: var(--color-alerta-fondo); color: var(--color-alerta); }
+  .badge--confirmada { background: var(--color-exito-fondo); color: var(--color-exito); }
+  .badge--completada { background: var(--color-fondo-tenue); color: var(--color-texto-suave); }
+  .badge--cancelada { background: var(--color-peligro-fondo); color: var(--color-peligro); }
 
   /* ---------- Utilidades ---------- */
   .centro { text-align: center; }
@@ -304,7 +304,7 @@
   .oculto { display: none !important; }
   .texto-tenue { color: var(--color-texto-suave); font-size: 13px; }
   /* currentColor (no un blanco fijo) para que se vea también en botones
-     claros/transparentes como .btn-secundario y .btn-peligro, no solo en
+     claros/transparentes como .btn--secundario y .btn--peligro, no solo en
      los de fondo oscuro. */
   .cargando {
     display: inline-block;

@@ -739,7 +739,7 @@
           '<span class="proxima-cita__titulo">' + escapeHtml_(cuando + ' — ' + r.cliente) + '</span>' +
           '<span class="proxima-cita__meta">' + escapeHtml_(r.servicio + ' con ' + r.especialista) + '</span>' +
         '</span>' +
-        '<span class="badge badge-' + escapeAttr_(r.estado) + '">' + escapeHtml_(r.estado) + '</span>';
+        '<span class="badge badge--' + escapeAttr_(r.estado) + '">' + escapeHtml_(r.estado) + '</span>';
 
       btn.onclick = function () { irAReserva_(r.row); };
       btn.classList.remove('oculto');

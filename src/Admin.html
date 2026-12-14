@@ -101,7 +101,7 @@
             <label for="inPin">PIN de administrador</label>
             <input type="password" id="inPin" class="pin-input" placeholder="••••••••" autocomplete="current-password">
           </div>
-          <button type="button" class="btn btn-primario btn-bloque" id="btnLogin">Ingresar</button>
+          <button type="button" class="btn btn--primario btn--bloque" id="btnLogin">Ingresar</button>
           <p class="login-error" id="errorLogin" role="alert" aria-live="assertive"></p>
         <? } else { ?>
           <p class="texto-tenue">Ingresá tus credenciales para gestionar la agenda.</p>
@@ -113,7 +113,7 @@
             <label for="inClave">Clave</label>
             <input type="password" id="inClave" autocomplete="current-password">
           </div>
-          <button type="button" class="btn btn-primario btn-bloque" id="btnLogin">Ingresar</button>
+          <button type="button" class="btn btn--primario btn--bloque" id="btnLogin">Ingresar</button>
           <p class="login-error" id="errorLogin" role="alert" aria-live="assertive"></p>
         <? } ?>
       </div>
@@ -265,7 +265,7 @@
         <section id="paginaDashboard" class="pagina oculto">
           <div class="seccion-cabecera">
             <div class="seccion-acciones">
-              <button type="button" class="btn btn-secundario" id="btnActualizarDashboard">Actualizar</button>
+              <button type="button" class="btn btn--secundario" id="btnActualizarDashboard">Actualizar</button>
             </div>
           </div>
           <div id="dashboardContenido"></div>
@@ -332,7 +332,7 @@
 
               <div class="config-acciones">
                 <p class="texto-tenue" id="configEstado" role="status"></p>
-                <button type="submit" class="btn btn-primario" id="btnGuardarConfig">Guardar configuración</button>
+                <button type="submit" class="btn btn--primario" id="btnGuardarConfig">Guardar configuración</button>
               </div>
             </div>
           </form>
@@ -344,8 +344,8 @@
         <section id="paginaReportes" class="pagina oculto">
           <div class="seccion-cabecera">
             <div class="seccion-acciones">
-              <button type="button" class="btn btn-secundario" id="btnReporteMesAnterior">Mes anterior</button>
-              <button type="button" class="btn btn-secundario" id="btnReporteMesActual">Este mes</button>
+              <button type="button" class="btn btn--secundario" id="btnReporteMesAnterior">Mes anterior</button>
+              <button type="button" class="btn btn--secundario" id="btnReporteMesActual">Este mes</button>
             </div>
           </div>
           <div class="reporte-filtros">
@@ -369,7 +369,7 @@
                 <input type="date" class="campo-fecha__nativo" id="repHastaNativo" tabindex="-1" aria-hidden="true">
               </div>
             </div>
-            <button type="button" class="btn btn-primario" id="btnAplicarReporte">Actualizar</button>
+            <button type="button" class="btn btn--primario" id="btnAplicarReporte">Actualizar</button>
           </div>
           <div id="reporteContenido"></div>
         </section>
@@ -381,7 +381,7 @@
           <div class="seccion-cabecera">
             <div class="seccion-acciones">
               <span class="contador-chip" id="contadorServicios">0</span>
-              <button type="button" class="btn btn-primario" id="btnNuevoServicio">Nuevo servicio</button>
+              <button type="button" class="btn btn--primario" id="btnNuevoServicio">Nuevo servicio</button>
             </div>
           </div>
           <div id="editorServicio" class="editor-catalogo oculto"></div>
@@ -395,7 +395,7 @@
           <div class="seccion-cabecera">
             <div class="seccion-acciones">
               <span class="contador-chip" id="contadorEspecialistas">0</span>
-              <button type="button" class="btn btn-primario" id="btnNuevoEspecialista">Nuevo especialista</button>
+              <button type="button" class="btn btn--primario" id="btnNuevoEspecialista">Nuevo especialista</button>
             </div>
           </div>
           <div id="editorEspecialista" class="editor-catalogo oculto"></div>
@@ -409,7 +409,7 @@
           <div class="seccion-cabecera">
             <div class="seccion-acciones">
               <span class="contador-chip" id="contadorHorarios">0</span>
-              <button type="button" class="btn btn-primario" id="btnNuevoHorario">Nuevo horario</button>
+              <button type="button" class="btn btn--primario" id="btnNuevoHorario">Nuevo horario</button>
             </div>
           </div>
           <div id="editorHorario" class="editor-catalogo oculto"></div>
@@ -423,7 +423,7 @@
           <div class="seccion-cabecera">
             <div class="seccion-acciones">
               <span class="contador-chip" id="contadorBloqueos">0</span>
-              <button type="button" class="btn btn-primario" id="btnNuevoBloqueo">Nuevo bloqueo</button>
+              <button type="button" class="btn btn--primario" id="btnNuevoBloqueo">Nuevo bloqueo</button>
             </div>
           </div>
           <div id="editorBloqueo" class="editor-catalogo oculto"></div>
@@ -437,7 +437,7 @@
           <div class="seccion-cabecera">
             <div class="seccion-acciones">
               <span class="contador-chip" id="contadorDias">0</span>
-              <button type="button" class="btn btn-primario" id="btnNuevoDia">Nuevo día especial</button>
+              <button type="button" class="btn btn--primario" id="btnNuevoDia">Nuevo día especial</button>
             </div>
           </div>
           <div id="editorDia" class="editor-catalogo oculto"></div>
@@ -454,8 +454,8 @@
     <div id="modalDetalle" class="modal__detalle"></div>
     <p class="modal__nota">Esta acción no se puede deshacer.</p>
     <div class="modal__acciones">
-      <button type="button" class="btn btn-secundario" data-modal="cancelar">Cancelar</button>
-      <button type="button" class="btn btn-peligro" data-modal="confirmar">Sí, eliminar</button>
+      <button type="button" class="btn btn--secundario" data-modal="cancelar">Cancelar</button>
+      <button type="button" class="btn btn--peligro" data-modal="confirmar">Sí, eliminar</button>
     </div>
   </dialog>
 

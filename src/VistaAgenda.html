@@ -139,7 +139,7 @@
             '<div class="reserva__cliente">' + escapeHtml_(r.cliente) + '</div>' +
             '<div class="reserva__meta">' + escapeHtml_(r.telefono) + (r.email ? ' · ' + escapeHtml_(r.email) : '') + '</div>' +
           '</div>' +
-          '<span class="badge badge-' + r.estado + '">' + r.estado + '</span>' +
+          '<span class="badge badge--' + r.estado + '">' + r.estado + '</span>' +
         '</div>' +
         '<div class="reserva__detalle"><strong>' + escapeHtml_(r.servicio) + '</strong> con ' + escapeHtml_(r.especialista) + (r.esBeneficio ? ' <span class="reserva__pago">Beneficio</span>' : '') + '</div>' +
         '<div class="reserva__detalle">' + r.fechaBonita + ', ' + r.horaInicio + ' – ' + r.horaFin + chipPagoReserva_(r.metodoPago) + '</div>' +
@@ -167,14 +167,14 @@
       if (r.estado === 'pendiente') {
         html =
           '<div class="reserva__acciones">' +
-            '<button type="button" class="btn btn-primario" data-accion="confirmar">Confirmar cita</button>' +
-            '<button type="button" class="btn btn-peligro" data-accion="cancelar">Cancelar</button>' +
+            '<button type="button" class="btn btn--primario" data-accion="confirmar">Confirmar cita</button>' +
+            '<button type="button" class="btn btn--peligro" data-accion="cancelar">Cancelar</button>' +
           '</div>';
       } else if (r.estado === 'confirmada') {
         html =
           '<div class="reserva__acciones">' +
-            '<button type="button" class="btn btn-secundario" data-accion="completar">Marcar completada</button>' +
-            '<button type="button" class="btn btn-peligro" data-accion="cancelar">Cancelar</button>' +
+            '<button type="button" class="btn btn--secundario" data-accion="completar">Marcar completada</button>' +
+            '<button type="button" class="btn btn--peligro" data-accion="cancelar">Cancelar</button>' +
           '</div>' +
           zonaWhatsapp_(r, 'confirmacion');
       } else if (r.estado === 'cancelada') {
@@ -199,9 +199,9 @@
     function zonaWhatsapp_(r, tipo) {
       if (r.waUrl) {
         var etiqueta = tipo === 'cancelacion' ? 'Enviar aviso por WhatsApp' : 'Enviar confirmación por WhatsApp';
-        return '<a class="btn btn-whatsapp btn-bloque mt-8" href="' + r.waUrl + '" target="_blank" rel="noopener">' + etiqueta + '</a>';
+        return '<a class="btn btn--whatsapp btn--bloque mt-8" href="' + r.waUrl + '" target="_blank" rel="noopener">' + etiqueta + '</a>';
       }
-      return '<button type="button" class="btn btn-whatsapp btn-bloque mt-8" data-wa="' + tipo + '">Preparar enlace de WhatsApp</button>';
+      return '<button type="button" class="btn btn--whatsapp btn--bloque mt-8" data-wa="' + tipo + '">Preparar enlace de WhatsApp</button>';
     }
 
     function ejecutarAccionSimple_(accion, reserva, tarjetaEl, btnEl) {
@@ -246,8 +246,8 @@
           '<textarea id="' + idCampo + '" placeholder="Ej: el cliente avisó que no puede venir"></textarea>' +
         '</div>' +
         '<div class="reserva__acciones">' +
-          '<button type="button" class="btn btn-secundario" data-accion="volver">Volver</button>' +
-          '<button type="button" class="btn btn-peligro" data-accion="confirmar-cancelacion">Confirmar cancelación</button>' +
+          '<button type="button" class="btn btn--secundario" data-accion="volver">Volver</button>' +
+          '<button type="button" class="btn btn--peligro" data-accion="confirmar-cancelacion">Confirmar cancelación</button>' +
         '</div>';
 
       zona.querySelector('[data-accion="volver"]').onclick = function () {
